@@ -201,6 +201,7 @@ def main():
     parser.add_argument('--task_name', type=str, default='place_block', help='Task name')
     parser.add_argument('--prompt', type=str, default='The robot picks up the screw and inserts it into the hole.', help='Task prompt')
     parser.add_argument('--num_iterations', type=int, default=10, help='Number of iterations')
+    parser.add_argument('--fps', type=int, default=30, help='Frame rate (frames per second)')
     args = parser.parse_args()
 
     os.makedirs(args.save_root, exist_ok=True)
@@ -253,7 +254,7 @@ def main():
         action_per_frame = action.shape[2] // 4
         start_idx = 1 if first else 0
 
-        frame_duration = 1.0 / 30.0
+        frame_duration = 1.0 / args.fps
         for frame_idx in range(start_idx, action.shape[1]):
             for action_idx in range(action.shape[2]):
                 cycle_start = time.time()
@@ -261,7 +262,7 @@ def main():
                 ee_action = action[:, frame_idx, action_idx]
                 logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
 
-                execute_action(sdk, action[:, frame_idx, action_idx])
+                # execute_action(sdk, action[:, frame_idx, action_idx])
 
                 current_obs = get_camera_obs(sdk)
 
