@@ -253,8 +253,11 @@ def main():
         action_per_frame = action.shape[2] // 4
         start_idx = 1 if first else 0
 
+        frame_duration = 1.0 / 30.0
         for frame_idx in range(start_idx, action.shape[1]):
             for action_idx in range(action.shape[2]):
+                cycle_start = time.time()
+                
                 ee_action = action[:, frame_idx, action_idx]
                 logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
 
@@ -265,6 +268,10 @@ def main():
                 if (action_idx + 1) % action_per_frame == 0:
                     full_obs_list.append(current_obs)
                     key_frame_list.append(current_obs)
+                
+                cycle_elapsed = time.time() - cycle_start
+                if cycle_elapsed < frame_duration:
+                    time.sleep(frame_duration - cycle_elapsed)
 
         first = False
 
