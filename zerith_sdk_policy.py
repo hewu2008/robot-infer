@@ -11,6 +11,8 @@ from typing_extensions import override
 from sdk import ZerithSDK
 from msgpack_numpy import Packer, unpackb
 
+TARGET_SIZE = 256
+
 
 def save_video(obs_list, save_path, fps=15, video_names=None):
     if not obs_list:
@@ -135,6 +137,34 @@ def execute_action(sdk, action, rate_hz=500):
         time.sleep(dt)
 
 
+def resize_and_pad(image, target_size=256):
+    """
+    Resize image while maintaining aspect ratio and pad to target size
+    
+    Args:
+        image: input image (H, W, 3)
+        target_size: target size (default 256)
+        
+    Returns:
+        padded image of shape (target_size, target_size, 3)
+    """
+    h, w = image.shape[:2]
+    
+    scale = target_size / max(h, w)
+    new_h, new_w = int(h * scale), int(w * scale)
+    
+    resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA)
+    
+    pad_top = (target_size - new_h) // 2
+    pad_bottom = target_size - new_h - pad_top
+    pad_left = (target_size - new_w) // 2
+    pad_right = target_size - new_w - pad_left
+    
+    padded = cv2.copyMakeBorder(resized, pad_top, pad_bottom, pad_left, pad_right, cv2.BORDER_CONSTANT, value=0)
+    
+    return padded
+
+
 def get_camera_obs(sdk):
     """
     Get images from three cameras via SDK
@@ -152,6 +182,10 @@ def get_camera_obs(sdk):
     head_rgb_rgb = cv2.cvtColor(head_rgb, cv2.COLOR_BGR2RGB)
     left_wrist_rgb_rgb = cv2.cvtColor(left_wrist_rgb, cv2.COLOR_BGR2RGB)
     right_wrist_rgb_rgb = cv2.cvtColor(right_wrist_rgb, cv2.COLOR_BGR2RGB)
+
+    head_rgb_rgb = resize_and_pad(head_rgb_rgb, 256)
+    left_wrist_rgb_rgb = resize_and_pad(left_wrist_rgb_rgb, 256)
+    right_wrist_rgb_rgb = resize_and_pad(right_wrist_rgb_rgb, 256)
 
     return {
         "observation.images.cam_high": head_rgb_rgb,
