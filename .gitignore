@@ -1,0 +1,7 @@
+client_debug/
+model/
+**/__pycache__/
+**/*.pyc
+*.txt
+*.png
+*.npy
