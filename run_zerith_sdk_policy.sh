@@ -5,7 +5,7 @@ save_root=${1:-'./runtime/results'}
 task_name=${2:-"insert_screw_into_the_hole"}
 PORT=${PORT:-8000}
 
-sudo python zerith_sdk_policy.py \
+sudo /home/robot/miniconda3/envs/lingbot-va/bin/python zerith_sdk_policy.py \
     --host 10.42.0.1 \
     --save_root ${save_root} \
     --task_name ${task_name} \
