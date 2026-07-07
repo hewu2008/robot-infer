@@ -13,6 +13,45 @@ from msgpack_numpy import Packer, unpackb
 
 TARGET_SIZE = 256
 
+class WebsocketClientPolicy:
+    def __init__(self, host: str = "0.0.0.0", port=None, api_key=None) -> None:
+        self._uri = f"ws://{host}"
+        if port is not None:
+            self._uri += f":{port}"
+        self._packer = Packer()
+        self._api_key = api_key
+        self._ws, self._server_metadata = self._wait_for_server()
+
+    def get_server_metadata(self):
+        return self._server_metadata
+
+    def _wait_for_server(self):
+        logging.info(f"Waiting for server at {self._uri}...")
+        while True:
+            try:
+                headers = {"Authorization": f"Api-Key {self._api_key}"} if self._api_key else None
+                conn = websockets.sync.client.connect(
+                    self._uri,
+                    compression=None,
+                    max_size=None,
+                    additional_headers=headers,
+                    ping_interval=None,
+                    close_timeout=10
+                )
+                metadata = unpackb(conn.recv())
+                return conn, metadata
+            except (ConnectionRefusedError, Exception) as e:
+                logging.info(f"Still waiting for server... (Error: {e})")
+                time.sleep(5)
+
+    def infer(self, obs):
+        data = self._packer.pack(obs)
+        self._ws.send(data)
+        response = self._ws.recv()
+        if isinstance(response, str):
+            raise RuntimeError(f"Error in inference server:\n{response}")
+        return unpackb(response)
+
 
 def save_video(obs_list, save_path, fps=15, video_names=None):
     if not obs_list:
@@ -64,53 +103,13 @@ def save_video(obs_list, save_path, fps=15, video_names=None):
     logging.info(f"Video saved to: {save_path}")
 
 
-class WebsocketClientPolicy:
-    def __init__(self, host: str = "0.0.0.0", port=None, api_key=None) -> None:
-        self._uri = f"ws://{host}"
-        if port is not None:
-            self._uri += f":{port}"
-        self._packer = Packer()
-        self._api_key = api_key
-        self._ws, self._server_metadata = self._wait_for_server()
-
-    def get_server_metadata(self):
-        return self._server_metadata
-
-    def _wait_for_server(self):
-        logging.info(f"Waiting for server at {self._uri}...")
-        while True:
-            try:
-                headers = {"Authorization": f"Api-Key {self._api_key}"} if self._api_key else None
-                conn = websockets.sync.client.connect(
-                    self._uri,
-                    compression=None,
-                    max_size=None,
-                    additional_headers=headers,
-                    ping_interval=None,
-                    close_timeout=10
-                )
-                metadata = unpackb(conn.recv())
-                return conn, metadata
-            except (ConnectionRefusedError, Exception) as e:
-                logging.info(f"Still waiting for server... (Error: {e})")
-                time.sleep(5)
-
-    def infer(self, obs):
-        data = self._packer.pack(obs)
-        self._ws.send(data)
-        response = self._ws.recv()
-        if isinstance(response, str):
-            raise RuntimeError(f"Error in inference server:\n{response}")
-        return unpackb(response)
-
-
-def execute_action(sdk, action, rate_hz=500):
+def execute_action(sdk, action, rate_hz=30):
     """
     Execute action to control robot arms and grippers (direct control mode)
     
     Args:
         sdk: ZerithSDK instance
-        action: action data, shape=(30, frames, channels)
+        action: action data, shape=(16, frames, channels)
         rate_hz: control frequency
     """
     if action.size == 0:
@@ -198,10 +197,10 @@ def main():
     parser = argparse.ArgumentParser(description='Zerith VA WebSocket Client with SDK')
     parser.add_argument('--host', type=str, default='0.0.0.0', help='Server host')
     parser.add_argument('--port', type=int, default=8000, help='Server port')
-    parser.add_argument('--save_root', type=str, default='./results', help='Save root directory')
+    parser.add_argument('--save_root', type=str, default='./runtime/results', help='Save root directory')
     parser.add_argument('--task_name', type=str, default='place_block', help='Task name')
     parser.add_argument('--prompt', type=str, default='The robot picks up the screw and inserts it into the hole.', help='Task prompt')
-    parser.add_argument('--test_num', type=int, default=10, help='Number of test iterations')
+    parser.add_argument('--num_iterations', type=int, default=10, help='Number of iterations')
     args = parser.parse_args()
 
     os.makedirs(args.save_root, exist_ok=True)
@@ -235,7 +234,7 @@ def main():
     key_frame_list = []
     first = True
 
-    for i in range(args.test_num):
+    for i in range(args.num_iterations):
         if first:
             obs_frames = [first_obs, first_obs]
         else:
@@ -248,7 +247,7 @@ def main():
             logging.warning(f"Iteration {i+1}: No action returned")
             break
         
-        logging.info(f"Iteration {i+1}/{args.test_num}: Action shape = {action.shape}")
+        logging.info(f"Iteration {i+1}/{args.num_iterations}: Action shape = {action.shape}")
 
         assert action.shape[2] % 4 == 0, f"Action shape[2] {action.shape[2]} must be divisible by 4"
         action_per_frame = action.shape[2] // 4
@@ -259,7 +258,7 @@ def main():
                 ee_action = action[:, frame_idx, action_idx]
                 logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
 
-                execute_action(sdk, action[:, frame_idx:frame_idx+1, :])
+                execute_action(sdk, action[:, frame_idx, action_idx])
 
                 current_obs = get_camera_obs(sdk)
 
