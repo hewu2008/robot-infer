@@ -103,37 +103,38 @@ def save_video(obs_list, save_path, fps=15, video_names=None):
     logging.info(f"Video saved to: {save_path}")
 
 
-def execute_action(sdk, action, rate_hz=30):
+def execute_action(sdk, action):
     """
     Execute action to control robot arms and grippers (direct control mode)
     
     Args:
         sdk: ZerithSDK instance
         action: action data, shape=(16, frames, channels)
+            - 0-2: left arm position (x, y, z)
+            - 3-6: left arm rotation (quaternion)
+            - 7: left gripper
+            - 8-10: right arm position (x, y, z)
+            - 11-14: right arm rotation (quaternion)
+            - 15: right gripper
         rate_hz: control frequency
     """
     if action.size == 0:
         return
 
-    dt = 1.0 / rate_hz
-    num_frames = action.shape[1]
+    arm_left_pos = action[0:3]
+    arm_left_quat = action[3:7]
+    gripper_left = action[7]
     
-    for frame_idx in range(num_frames):
-        arm_left_pos = action[0:3, frame_idx, 0]
-        arm_left_quat = action[3:7, frame_idx, 0]
-        gripper_left = action[28, frame_idx, 0]
-        
-        arm_right_pos = action[7:10, frame_idx, 0]
-        arm_right_quat = action[10:14, frame_idx, 0]
-        gripper_right = action[29, frame_idx, 0]
+    arm_right_pos = action[8:11]
+    arm_right_quat = action[11:15]
+    gripper_right = action[15]
 
-        sdk.set_arm_direct("left", arm_left_pos.tolist(), arm_left_quat.tolist())
-        sdk.set_arm_direct("right", arm_right_pos.tolist(), arm_right_quat.tolist())
+    sdk.set_arm_direct("left", arm_left_pos.tolist(), arm_left_quat.tolist())
+    sdk.set_arm_direct("right", arm_right_pos.tolist(), arm_right_quat.tolist())
+    
+    sdk.control_gripper("left", gripper_left)
+    sdk.control_gripper("right", gripper_right)
         
-        sdk.control_gripper("left", gripper_left)
-        sdk.control_gripper("right", gripper_right)
-        
-        time.sleep(dt)
 
 
 def resize_and_pad(image, target_size=256):
