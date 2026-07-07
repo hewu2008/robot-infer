@@ -390,6 +390,31 @@ class ZerithSDK:
 
         return True
 
+    def set_arm_direct(self, arm: str, position: List[float], rotation: List[float]) -> bool:
+        """
+        直接控制手臂到目标位姿（无插值，用于实时策略控制）
+
+        Args:
+            arm: "left" 或 "right"
+            position: 目标位置 [x, y, z] (米)
+            rotation: 目标四元数 [qx, qy, qz, qw]
+
+        Returns:
+            bool: 是否成功
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, ArmAction, _, ArmEndPose = self._import_robot_sdk()
+
+        arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
+
+        target_pose = ArmEndPose()
+        target_pose.position = position
+        target_pose.rotation = rotation
+
+        return self.robot.setArm_high(arm_enum, target_pose)
+
     def move_arm_to_relative(self, arm: str, relative_position: List[float],
                              relative_rotation: List[float] = None,
                              duration: float = 4.0, rate_hz: int = 500) -> bool:

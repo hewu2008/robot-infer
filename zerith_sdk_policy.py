@@ -9,6 +9,7 @@ import websockets.sync.client
 from typing_extensions import override
 
 from sdk import ZerithSDK
+from msgpack_numpy import Packer, unpackb
 
 
 def save_video(obs_list, save_path, fps=15, video_names=None):
@@ -66,6 +67,7 @@ class WebsocketClientPolicy:
         self._uri = f"ws://{host}"
         if port is not None:
             self._uri += f":{port}"
+        self._packer = Packer()
         self._api_key = api_key
         self._ws, self._server_metadata = self._wait_for_server()
 
@@ -85,31 +87,29 @@ class WebsocketClientPolicy:
                     ping_interval=None,
                     close_timeout=10
                 )
-                metadata = conn.recv()
-                import json
-                return conn, json.loads(metadata) if isinstance(metadata, str) else metadata
+                metadata = unpackb(conn.recv())
+                return conn, metadata
             except (ConnectionRefusedError, Exception) as e:
                 logging.info(f"Still waiting for server... (Error: {e})")
                 time.sleep(5)
 
     def infer(self, obs):
-        import json
-        data = json.dumps(obs)
+        data = self._packer.pack(obs)
         self._ws.send(data)
         response = self._ws.recv()
         if isinstance(response, str):
             raise RuntimeError(f"Error in inference server:\n{response}")
-        return json.loads(response)
+        return unpackb(response)
 
 
 def execute_action(sdk, action, rate_hz=500):
     """
-    执行action，控制机器人手臂和夹爪
+    Execute action to control robot arms and grippers (direct control mode)
     
     Args:
-        sdk: ZerithSDK实例
-        action: action数据，shape=(30, frames, channels)
-        rate_hz: 控制频率
+        sdk: ZerithSDK instance
+        action: action data, shape=(30, frames, channels)
+        rate_hz: control frequency
     """
     if action.size == 0:
         return
@@ -126,8 +126,8 @@ def execute_action(sdk, action, rate_hz=500):
         arm_right_quat = action[10:14, frame_idx, 0]
         gripper_right = action[29, frame_idx, 0]
 
-        sdk.move_arm("left", arm_left_pos.tolist(), arm_left_quat.tolist(), duration=dt, rate_hz=1)
-        sdk.move_arm("right", arm_right_pos.tolist(), arm_right_quat.tolist(), duration=dt, rate_hz=1)
+        sdk.set_arm_direct("left", arm_left_pos.tolist(), arm_left_quat.tolist())
+        sdk.set_arm_direct("right", arm_right_pos.tolist(), arm_right_quat.tolist())
         
         sdk.control_gripper("left", gripper_left)
         sdk.control_gripper("right", gripper_right)
@@ -137,13 +137,13 @@ def execute_action(sdk, action, rate_hz=500):
 
 def get_camera_obs(sdk):
     """
-    从SDK获取三个相机的图像
+    Get images from three cameras via SDK
     
     Args:
-        sdk: ZerithSDK实例
+        sdk: ZerithSDK instance
         
     Returns:
-        dict: 包含三个相机图像的observation
+        dict: observation containing three camera images
     """
     head_rgb, _ = sdk.capture_rgbd()
     left_wrist_rgb, _ = sdk.capture_left_wrist_rgbd()
@@ -177,17 +177,17 @@ def main():
 
     sdk = ZerithSDK()
     
-    logging.info("[*] 正在连接相机服务...")
+    logging.info("Connecting to camera service...")
     sdk.connect_camera()
-    logging.info("[*] 相机连接成功！")
+    logging.info("Camera connected successfully!")
 
-    logging.info("[*] 正在连接机器人...")
+    logging.info("Connecting to robot...")
     sdk.connect_robot()
-    logging.info("[*] 机器人连接成功！")
+    logging.info("Robot connected successfully!")
 
-    logging.info("[*] 初始化机器人...")
+    logging.info("Initializing robot...")
     sdk.init_robot("high_level")
-    logging.info("[*] 机器人初始化成功！")
+    logging.info("Robot initialized successfully!")
 
     prompt = [args.prompt]
 
@@ -207,19 +207,13 @@ def main():
         else:
             obs_frames = [first_obs]
         
-        import json
-        obs_serializable = []
-        for obs in obs_frames:
-            obs_serializable.append({k: v.tolist() for k, v in obs.items()})
+        ret = policy_on_device.infer(dict(obs=obs_frames, prompt=prompt))
+        action = ret.get('action', np.array([]))
         
-        ret = policy_on_device.infer(dict(obs=obs_serializable, prompt=prompt))
-        action_data = ret.get('action', [])
-        
-        if not action_data:
+        if action.size == 0:
             logging.warning(f"Iteration {i+1}: No action returned")
             break
         
-        action = np.array(action_data, dtype=np.float32)
         logging.info(f"Iteration {i+1}/{args.test_num}: Action shape = {action.shape}")
 
         assert action.shape[2] % 4 == 0, f"Action shape[2] {action.shape[2]} must be divisible by 4"
@@ -248,9 +242,7 @@ def main():
                                       list(range(7, 14)) + list(range(29, 30))
             for i, j in enumerate(used_action_channel_ids):
                 full_action[j] = action[i]
-            
-            key_frame_serializable = [{k: v.tolist() for k, v in obs.items()} for obs in key_frame_list]
-            policy_on_device.infer(dict(obs=key_frame_serializable, compute_kv_cache=True, prompt=prompt, state=full_action.tolist()))
+            policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, prompt=prompt, state=full_action))
             key_frame_list = []
 
     logging.info(f"Testing completed. Total observations: {len(full_obs_list)}")
@@ -258,9 +250,9 @@ def main():
     video_save_path = os.path.join(args.save_root, args.task_name, f"{args.task_name}.mp4")
     save_video(full_obs_list, video_save_path, fps=30)
 
-    logging.info("[*] 清理资源...")
+    logging.info("Cleaning up resources...")
     sdk.close()
-    logging.info("[*] 完成")
+    logging.info("Done")
 
 
 if __name__ == "__main__":
