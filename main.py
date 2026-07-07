@@ -1,82 +1,268 @@
+import argparse
+import logging
+import os
+import time
+
 import cv2
 import numpy as np
-import time
+import websockets.sync.client
+from typing_extensions import override
+
 from sdk import ZerithSDK
 
 
-def main():
-    sdk = ZerithSDK()
-    target_fps = 30
-    frame_interval = 1.0 / target_fps
+def save_video(obs_list, save_path, fps=15, video_names=None):
+    if not obs_list:
+        logging.warning("No observations to save")
+        return
 
-    try:
-        print("[*] 正在连接相机服务...")
-        sdk.connect_camera()
-        print("[*] 相机连接成功！")
+    if video_names is None:
+        video_names = [
+            "observation.images.cam_high",
+            "observation.images.cam_left_wrist",
+            "observation.images.cam_right_wrist",
+        ]
 
-        print("[*] 正在连接机器人...")
-        sdk.connect_robot()
-        print("[*] 机器人连接成功！")
+    first_obs = obs_list[0]
+    target_size = None
 
-        print("[*] 初始化机器人...")
-        sdk.init_robot("high_level")
-        print("[*] 机器人初始化成功！")
+    for name in video_names:
+        if name in first_obs:
+            h, w = first_obs[name].shape[:2]
+            target_size = (w, h)
+            break
 
-        print("\n[*] 开始捕获三个相机图像 (按 ESC 或 Q 退出)...")
+    if target_size is None:
+        logging.warning("No valid images found in observations")
+        return
 
-        window_names = ["Head Camera (rs/cam_high)", "Left Wrist Camera (rs/cam_left_wrist)", "Right Wrist Camera (rs/cam_right_wrist)"]
+    logging.info(f"Saving video: {len(obs_list)} frames, {target_size}, fps={fps}")
 
-        for win_name in window_names:
-            cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
-            cv2.resizeWindow(win_name, 640, 480)
+    os.makedirs(os.path.dirname(save_path), exist_ok=True)
 
-        frame_count = 0
-        image_captured = False
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(save_path, fourcc, fps, (target_size[0] * len(video_names), target_size[1]))
 
+    for obs in obs_list:
+        images = []
+        for name in video_names:
+            if name in obs:
+                img = obs[name]
+                if img.shape[:2] != (target_size[1], target_size[0]):
+                    img = cv2.resize(img, target_size)
+                img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                images.append(img)
+            else:
+                images.append(np.zeros((target_size[1], target_size[0], 3), dtype=np.uint8))
+        final_frame = np.hstack(images)
+        out.write(final_frame)
+
+    out.release()
+    logging.info(f"Video saved to: {save_path}")
+
+
+class WebsocketClientPolicy:
+    def __init__(self, host: str = "0.0.0.0", port=None, api_key=None) -> None:
+        self._uri = f"ws://{host}"
+        if port is not None:
+            self._uri += f":{port}"
+        self._api_key = api_key
+        self._ws, self._server_metadata = self._wait_for_server()
+
+    def get_server_metadata(self):
+        return self._server_metadata
+
+    def _wait_for_server(self):
+        logging.info(f"Waiting for server at {self._uri}...")
         while True:
-            frame_start = time.time()
-
             try:
-                head_rgb, _ = sdk.capture_rgbd()
-                left_wrist_rgb, _ = sdk.capture_left_wrist_rgbd()
-                right_wrist_rgb, _ = sdk.capture_right_wrist_rgbd()
+                headers = {"Authorization": f"Api-Key {self._api_key}"} if self._api_key else None
+                conn = websockets.sync.client.connect(
+                    self._uri,
+                    compression=None,
+                    max_size=None,
+                    additional_headers=headers,
+                    ping_interval=None,
+                    close_timeout=10
+                )
+                metadata = conn.recv()
+                import json
+                return conn, json.loads(metadata) if isinstance(metadata, str) else metadata
+            except (ConnectionRefusedError, Exception) as e:
+                logging.info(f"Still waiting for server... (Error: {e})")
+                time.sleep(5)
 
-                cv2.imshow(window_names[0], head_rgb)
-                cv2.imshow(window_names[1], left_wrist_rgb)
-                cv2.imshow(window_names[2], right_wrist_rgb)
+    def infer(self, obs):
+        import json
+        data = json.dumps(obs)
+        self._ws.send(data)
+        response = self._ws.recv()
+        if isinstance(response, str):
+            raise RuntimeError(f"Error in inference server:\n{response}")
+        return json.loads(response)
 
-                frame_count += 1
-                fps = frame_count / (time.time() - frame_start) if frame_start > 0 else 0
-                print(f"\r[*] Frame: {frame_count}, FPS: {fps:.1f}", end="", flush=True)
 
-                if not image_captured and frame_count >= target_fps:
-                    print("\n[*] 已采集30帧，开始关闭左右夹爪...")
-                    sdk.close_gripper("left")
-                    print("[*] 左夹爪已关闭")
-                    sdk.close_gripper("right")
-                    print("[*] 右夹爪已关闭")
-                    image_captured = True
+def execute_action(sdk, action, rate_hz=500):
+    """
+    执行action，控制机器人手臂和夹爪
+    
+    Args:
+        sdk: ZerithSDK实例
+        action: action数据，shape=(30, frames, channels)
+        rate_hz: 控制频率
+    """
+    if action.size == 0:
+        return
 
-            except Exception as e:
-                print(f"\r[-] 捕获图像失败: {e}", end="", flush=True)
+    dt = 1.0 / rate_hz
+    num_frames = action.shape[1]
+    
+    for frame_idx in range(num_frames):
+        arm_left_pos = action[0:3, frame_idx, 0]
+        arm_left_quat = action[3:7, frame_idx, 0]
+        gripper_left = action[28, frame_idx, 0]
+        
+        arm_right_pos = action[7:10, frame_idx, 0]
+        arm_right_quat = action[10:14, frame_idx, 0]
+        gripper_right = action[29, frame_idx, 0]
 
-            key = cv2.waitKey(1)
-            if key == 27 or key == ord('q'):
-                print("\n[*] 用户退出")
-                break
+        sdk.move_arm("left", arm_left_pos.tolist(), arm_left_quat.tolist(), duration=dt, rate_hz=1)
+        sdk.move_arm("right", arm_right_pos.tolist(), arm_right_quat.tolist(), duration=dt, rate_hz=1)
+        
+        sdk.control_gripper("left", gripper_left)
+        sdk.control_gripper("right", gripper_right)
+        
+        time.sleep(dt)
 
-            elapsed = time.time() - frame_start
-            if elapsed < frame_interval:
-                time.sleep(frame_interval - elapsed)
 
-    except Exception as e:
-        print(f"\n[-] 错误: {e}")
-    finally:
-        print("\n[*] 清理资源...")
-        cv2.destroyAllWindows()
-        sdk.close()
-        print("[*] 完成")
+def get_camera_obs(sdk):
+    """
+    从SDK获取三个相机的图像
+    
+    Args:
+        sdk: ZerithSDK实例
+        
+    Returns:
+        dict: 包含三个相机图像的observation
+    """
+    head_rgb, _ = sdk.capture_rgbd()
+    left_wrist_rgb, _ = sdk.capture_left_wrist_rgbd()
+    right_wrist_rgb, _ = sdk.capture_right_wrist_rgbd()
+
+    head_rgb_rgb = cv2.cvtColor(head_rgb, cv2.COLOR_BGR2RGB)
+    left_wrist_rgb_rgb = cv2.cvtColor(left_wrist_rgb, cv2.COLOR_BGR2RGB)
+    right_wrist_rgb_rgb = cv2.cvtColor(right_wrist_rgb, cv2.COLOR_BGR2RGB)
+
+    return {
+        "observation.images.cam_high": head_rgb_rgb,
+        "observation.images.cam_left_wrist": left_wrist_rgb_rgb,
+        "observation.images.cam_right_wrist": right_wrist_rgb_rgb,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Zerith VA WebSocket Client with SDK')
+    parser.add_argument('--host', type=str, default='0.0.0.0', help='Server host')
+    parser.add_argument('--port', type=int, default=8000, help='Server port')
+    parser.add_argument('--save_root', type=str, default='./results', help='Save root directory')
+    parser.add_argument('--task_name', type=str, default='place_block', help='Task name')
+    parser.add_argument('--prompt', type=str, default='The robot picks up the screw and inserts it into the hole.', help='Task prompt')
+    parser.add_argument('--test_num', type=int, default=10, help='Number of test iterations')
+    args = parser.parse_args()
+
+    os.makedirs(args.save_root, exist_ok=True)
+
+    logging.info(f"Connecting to Zerith VA server at {args.host}:{args.port}")
+    policy_on_device = WebsocketClientPolicy(host=args.host, port=args.port)
+
+    sdk = ZerithSDK()
+    
+    logging.info("[*] 正在连接相机服务...")
+    sdk.connect_camera()
+    logging.info("[*] 相机连接成功！")
+
+    logging.info("[*] 正在连接机器人...")
+    sdk.connect_robot()
+    logging.info("[*] 机器人连接成功！")
+
+    logging.info("[*] 初始化机器人...")
+    sdk.init_robot("high_level")
+    logging.info("[*] 机器人初始化成功！")
+
+    prompt = [args.prompt]
+
+    policy_on_device.infer(dict(reset=True, prompt=prompt))
+    logging.info(f"Sent reset with prompt: {args.prompt}")
+
+    first_obs = get_camera_obs(sdk)
+    logging.info(f"First observation captured: cam_high={first_obs['observation.images.cam_high'].shape}")
+
+    full_obs_list = []
+    key_frame_list = []
+    first = True
+
+    for i in range(args.test_num):
+        if first:
+            obs_frames = [first_obs, first_obs]
+        else:
+            obs_frames = [first_obs]
+        
+        import json
+        obs_serializable = []
+        for obs in obs_frames:
+            obs_serializable.append({k: v.tolist() for k, v in obs.items()})
+        
+        ret = policy_on_device.infer(dict(obs=obs_serializable, prompt=prompt))
+        action_data = ret.get('action', [])
+        
+        if not action_data:
+            logging.warning(f"Iteration {i+1}: No action returned")
+            break
+        
+        action = np.array(action_data, dtype=np.float32)
+        logging.info(f"Iteration {i+1}/{args.test_num}: Action shape = {action.shape}")
+
+        assert action.shape[2] % 4 == 0, f"Action shape[2] {action.shape[2]} must be divisible by 4"
+        action_per_frame = action.shape[2] // 4
+        start_idx = 1 if first else 0
+
+        for frame_idx in range(start_idx, action.shape[1]):
+            for action_idx in range(action.shape[2]):
+                ee_action = action[:, frame_idx, action_idx]
+                logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
+
+                execute_action(sdk, action[:, frame_idx:frame_idx+1, :])
+
+                current_obs = get_camera_obs(sdk)
+
+                if (action_idx + 1) % action_per_frame == 0:
+                    full_obs_list.append(current_obs)
+                    key_frame_list.append(current_obs)
+
+        first = False
+
+        if key_frame_list:
+            first_obs = key_frame_list[-1]
+            full_action = np.zeros((30, action.shape[1], action.shape[2]), dtype=np.float32)
+            used_action_channel_ids = list(range(0, 7)) + list(range(28, 29)) + \
+                                      list(range(7, 14)) + list(range(29, 30))
+            for i, j in enumerate(used_action_channel_ids):
+                full_action[j] = action[i]
+            
+            key_frame_serializable = [{k: v.tolist() for k, v in obs.items()} for obs in key_frame_list]
+            policy_on_device.infer(dict(obs=key_frame_serializable, compute_kv_cache=True, prompt=prompt, state=full_action.tolist()))
+            key_frame_list = []
+
+    logging.info(f"Testing completed. Total observations: {len(full_obs_list)}")
+
+    video_save_path = os.path.join(args.save_root, args.task_name, f"{args.task_name}.mp4")
+    save_video(full_obs_list, video_save_path, fps=30)
+
+    logging.info("[*] 清理资源...")
+    sdk.close()
+    logging.info("[*] 完成")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

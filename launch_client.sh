@@ -6,8 +6,8 @@ task_name=${2:-"insert_screw_into_the_hole"}
 PORT=${PORT:-8000}
 
 PYTHONWARNINGS=ignore::UserWarning \
-XLA_PYTHON_CLIENT_MEM_FRACTION=0.9 python -m evaluation.zerith.websocket_client_policy \
-    --host 127.0.0.1 \
+python -m evaluation.zerith.websocket_client_policy \
+    --host 10.42.0.1 \
     --save_root ${save_root} \
     --task_name ${task_name} \
     --test_num 10 \
