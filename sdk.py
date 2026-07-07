@@ -66,7 +66,7 @@ class ZerithSDK:
             from camera_client import CameraClient
             return CameraClient
         except ImportError:
-            raise RuntimeError("camera_client module not found. Ensure camera_client.cpython-310-x86_64-linux-gnu.so is in the project root and using Python 3.10.")
+            raise RuntimeError("camera_client module not found. Ensure camera_client.cpython-310-x86_64-linux-gnu.so is in the lib/ directory and using Python 3.10.")
 
     def _import_robot_sdk(self):
         try:
