@@ -62,21 +62,50 @@ class ZerithSDK:
         self.close()
 
     def _import_camera_client(self):
+        import sys
+        import os
+        lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
+        if lib_path not in sys.path:
+            sys.path.insert(0, lib_path)
+        proto_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proto")
+        if proto_path not in sys.path:
+            sys.path.insert(0, proto_path)
         try:
             from camera_client import CameraClient
             return CameraClient
-        except ImportError:
-            raise RuntimeError("camera_client module not found. Ensure camera_client.cpython-310-x86_64-linux-gnu.so is in the lib/ directory and using Python 3.10.")
+        except ImportError as e:
+            import platform
+            py_version = platform.python_version()
+            raise RuntimeError(
+                f"camera_client module not found. "
+                f"Current Python version: {py_version}. "
+                f"The .so file is compiled for Python 3.10. "
+                f"Ensure using Python 3.10 environment. "
+                f"Error: {e}"
+            )
 
     def _import_robot_sdk(self):
+        import sys
+        import os
+        lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
+        if lib_path not in sys.path:
+            sys.path.insert(0, lib_path)
         try:
             from lib_h1_sdk_python import (
                 H1Robot, MotorControlMode, Motor_Control,
                 EtherCAT_Motor_Index, ArmAction, ArmPose, ArmEndPose
             )
             return H1Robot, MotorControlMode, Motor_Control, EtherCAT_Motor_Index, ArmAction, ArmPose, ArmEndPose
-        except ImportError:
-            raise RuntimeError("lib_h1_sdk_python module not found. Ensure lib/lib_h1_sdk_python.so is present and using Python 3.10.")
+        except ImportError as e:
+            import platform
+            py_version = platform.python_version()
+            raise RuntimeError(
+                f"lib_h1_sdk_python module not found. "
+                f"Current Python version: {py_version}. "
+                f"The .so file is compiled for Python 3.10. "
+                f"Ensure using Python 3.10 environment. "
+                f"Error: {e}"
+            )
 
     def connect_camera(self) -> bool:
         """连接相机服务"""
