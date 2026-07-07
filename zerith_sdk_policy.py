@@ -136,7 +136,6 @@ def execute_action(sdk, action):
     sdk.control_gripper("right", gripper_right)
         
 
-
 def resize_and_pad(image, target_size=256):
     """
     Resize image while maintaining aspect ratio and pad to target size
