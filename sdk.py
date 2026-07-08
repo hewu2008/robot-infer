@@ -420,6 +420,157 @@ class ZerithSDK:
 
             time.sleep(duration / steps)
 
+    def get_waist_state(self):
+        """获取当前腰部位姿"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        z = 0.0
+        pitch = 0.0
+        yaw = 0.0
+
+        ret, st_lift = self.robot.getMotorState(EtherCAT_Motor_Index.MOTOR_LIFT)
+        if ret:
+            z = st_lift.Position_Actual
+
+        ret, st_down = self.robot.getMotorState(EtherCAT_Motor_Index.MOTOR_WAIST_DOWN)
+        if ret:
+            pitch = st_down.Position_Actual
+
+        ret, st_up = self.robot.getMotorState(EtherCAT_Motor_Index.MOTOR_WAIST_UP)
+        if ret:
+            yaw = st_up.Position_Actual
+
+        return z, pitch, yaw
+
+    def get_head_state(self):
+        """获取当前头部位姿"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        yaw = 0.0
+        pitch = 0.0
+
+        ret, st_down = self.robot.getMotorState(EtherCAT_Motor_Index.MOTOR_HEAD_DOWN)
+        if ret:
+            yaw = st_down.Position_Actual
+
+        ret, st_up = self.robot.getMotorState(EtherCAT_Motor_Index.MOTOR_HEAD_UP)
+        if ret:
+            pitch = st_up.Position_Actual
+
+        return yaw, pitch
+
+    def get_gripper_state(self, arm: str) -> float:
+        """获取当前夹爪位置"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        motor_index = EtherCAT_Motor_Index.MOTOR_LEFT_ARM_8 if arm == "left" else EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_8
+
+        ret, st = self.robot.getMotorState(motor_index)
+        if ret:
+            return st.Position_Actual
+        return 0.0
+
+    def move_waist(self, z: float, pitch: float, yaw: float = 0.0, duration: float = 2.0):
+        """
+        插值移动腰部到目标位姿
+
+        Args:
+            z: 目标腰部高度 (米)
+            pitch: 目标俯仰角 (弧度)
+            yaw: 目标偏航角 (弧度)
+            duration: 运动持续时间 (秒)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
+
+        cur_z, cur_pitch, cur_yaw = self.get_waist_state()
+
+        steps = int(duration * 500)
+        dt = 1.0 / 500
+
+        for i in range(1, steps + 1):
+            ratio = i / steps
+
+            waist_pose = ArmPose()
+            waist_pose.x = 0.0
+            waist_pose.y = 0.0
+            waist_pose.z = cur_z + (z - cur_z) * ratio
+            waist_pose.roll = 0.0
+            waist_pose.pitch = cur_pitch + (pitch - cur_pitch) * ratio
+            waist_pose.yaw = cur_yaw + (yaw - cur_yaw) * ratio
+
+            end_pose = self.robot.armPoseToArmEndPose(waist_pose)
+            self.robot.setWaist_high(end_pose)
+            time.sleep(dt)
+
+    def move_head(self, yaw: float, pitch: float = 0.0, duration: float = 2.0):
+        """
+        插值移动头部到目标位姿
+
+        Args:
+            yaw: 目标偏航角 (弧度)
+            pitch: 目标俯仰角 (弧度)
+            duration: 运动持续时间 (秒)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
+
+        cur_yaw, cur_pitch = self.get_head_state()
+
+        steps = int(duration * 500)
+        dt = 1.0 / 500
+
+        for i in range(1, steps + 1):
+            ratio = i / steps
+
+            head_pose = ArmPose()
+            head_pose.x = 0.0
+            head_pose.y = 0.0
+            head_pose.z = 0.0
+            head_pose.roll = 0.0
+            head_pose.pitch = cur_pitch + (pitch - cur_pitch) * ratio
+            head_pose.yaw = cur_yaw + (yaw - cur_yaw) * ratio
+
+            end_pose = self.robot.armPoseToArmEndPose(head_pose)
+            self.robot.setHead_high(end_pose)
+            time.sleep(dt)
+
+    def move_gripper(self, arm: str, position: float, duration: float = 2.0):
+        """
+        插值移动夹爪到目标位置
+
+        Args:
+            arm: "left" 或 "right"
+            position: 目标夹爪位置
+            duration: 运动持续时间 (秒)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        cur_pos = self.get_gripper_state(arm)
+
+        steps = int(duration * 500)
+        dt = 1.0 / 500
+
+        for i in range(1, steps + 1):
+            ratio = i / steps
+            interp_pos = cur_pos + (position - cur_pos) * ratio
+            self.control_gripper(arm, interp_pos)
+            time.sleep(dt)
+
     def move_to_init_pose(self, hdf_path, frame_idx=0, duration=2.0):
         """
         在 high_level 模式下移动到 HDF5 记录的初始位姿
@@ -456,11 +607,11 @@ class ZerithSDK:
         self.move_arm_to_pose("left", left_arm_pos, left_arm_quat, duration=duration)
         self.move_arm_to_pose("right", right_arm_pos, right_arm_quat, duration=duration)
 
-        self.set_waist_direct(waist_z, waist_pitch, waist_yaw)
-        self.set_head_direct(head_yaw, head_pitch)
+        self.move_waist(waist_z, waist_pitch, waist_yaw, duration=duration)
+        self.move_head(head_yaw, head_pitch, duration=duration)
 
-        self.control_gripper("left", gripper_left)
-        self.control_gripper("right", gripper_right)
+        self.move_gripper("left", gripper_left, duration=duration)
+        self.move_gripper("right", gripper_right, duration=duration)
 
     def set_waist_direct(self, z: float, pitch: float, yaw: float = 0.0):
         """
