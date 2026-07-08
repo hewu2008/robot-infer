@@ -7,3 +7,4 @@ model/
 *.npy
 .vscode/
 runtime/
+assets/
