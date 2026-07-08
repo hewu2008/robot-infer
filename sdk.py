@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import numpy as np
+import h5py
 
 _root_dir = os.path.abspath(os.path.dirname(__file__))
 if _root_dir not in sys.path:
@@ -797,8 +798,8 @@ class ZerithSDK:
         arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
 
         target_pose = ArmEndPose()
-        target_pose.position = position
-        target_pose.rotation = rotation
+        target_pose.position = [position[0], position[1], position[2]]
+        target_pose.rotation = [rotation[0], rotation[1], rotation[2], rotation[3]]
 
         return self.robot.setArmMove_high(arm_enum, target_pose, duration=duration, block=True)
 

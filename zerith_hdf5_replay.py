@@ -129,9 +129,6 @@ def main():
         except Exception as e:
             logging.error(f"Error during replay: {e}", exc_info=True)
         finally:
-            logging.info("Stopping chassis...")
-            sdk.stop_chassis()
-            time.sleep(0.5)
             logging.info("Cleaning up...")
             sdk.disconnect_robot()
             logging.info("Done")
