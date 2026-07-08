@@ -50,16 +50,16 @@ def execute_action_frame(sdk, actions, step_idx):
     head_yaw = float(head_pos[0])
     head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
 
-    sdk.arm.move_direct("left", left_arm_pos, left_arm_quat)
-    sdk.arm.move_direct("right", right_arm_pos, right_arm_quat)
+    sdk.arm.move("left", left_arm_pos, left_arm_quat)
+    sdk.arm.move("right", right_arm_pos, right_arm_quat)
 
-    sdk.gripper.move_direct("left", gripper_left)
-    sdk.gripper.move_direct("right", gripper_right)
+    sdk.gripper.move("left", gripper_left)
+    sdk.gripper.move("right", gripper_right)
 
-    sdk.chassis.move_direct(chassis_speed_x, chassis_speed_yaw)
+    # sdk.chassis.move(chassis_speed_x, chassis_speed_yaw)
 
-    sdk.waist.move_direct(waist_z, waist_pitch, waist_yaw)
-    sdk.head.move_direct(head_yaw, head_pitch)
+    sdk.waist.move(waist_z, waist_pitch, waist_yaw)
+    sdk.head.move(head_yaw, head_pitch)
 
 
 def main():
@@ -110,17 +110,17 @@ def main():
             frame_duration = 1.0 / args.fps
             logging.info(f"Starting replay at {args.fps} FPS (frame duration: {frame_duration:.4f}s)")
 
-            # for step_idx in range(max_steps):
-            #     cycle_start = time.time()
+            for step_idx in range(max_steps):
+                cycle_start = time.time()
 
-            #     execute_action_frame(sdk, actions, step_idx)
+                execute_action_frame(sdk, actions, step_idx)
 
-            #     if step_idx < 5 or (step_idx + 1) % 100 == 0:
-            #         logging.info(f"Step {step_idx + 1}/{max_steps} completed")
+                if step_idx < 5 or (step_idx + 1) % 100 == 0:
+                    logging.info(f"Step {step_idx + 1}/{max_steps} completed")
 
-            #     cycle_elapsed = time.time() - cycle_start
-            #     if cycle_elapsed < frame_duration:
-            #         time.sleep(frame_duration - cycle_elapsed)
+                cycle_elapsed = time.time() - cycle_start
+                if cycle_elapsed < frame_duration:
+                    time.sleep(frame_duration - cycle_elapsed)
 
             logging.info("Replay completed successfully!")
 

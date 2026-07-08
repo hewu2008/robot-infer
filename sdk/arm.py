@@ -82,7 +82,7 @@ class ArmController:
 
         return self._robot.setArm_high(arm_enum, target_pose)
 
-    def move_to_pose(self, arm: str, position: List[float], rotation: List[float],
+    def move(self, arm: str, position: List[float], rotation: List[float],
                      duration: float = 4.0) -> bool:
         self._check_connected()
 
