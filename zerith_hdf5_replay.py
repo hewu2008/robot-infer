@@ -24,7 +24,7 @@ def extract_actions_from_hdf5(root):
     }
 
 
-def execute_action_frame(sdk, actions, step_idx):
+def execute_action_frame(sdk: ZerithSDK, actions: dict, step_idx: int):
     """Execute a single action frame from HDF5 data."""
     arm_end_pos = actions['arm_end_pos'][step_idx]
     effector_pos = actions['effector_pos'][step_idx]
