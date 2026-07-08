@@ -387,7 +387,7 @@ class ZerithSDK:
 
     def move_to_target_joint(self, target_joint: np.ndarray, duration: float = 2.0):
         """
-        关节空间插值移动到目标关节位置
+        关节空间插值移动到目标关节位置（仅在 gravity_compensation 模式下可用）
 
         Args:
             target_joint: 目标关节向量
@@ -419,6 +419,48 @@ class ZerithSDK:
                 self.set_motor_low(motor_idx, float(interpolated_positions[idx]))
 
             time.sleep(duration / steps)
+
+    def move_to_init_pose(self, hdf_path, frame_idx=0, duration=2.0):
+        """
+        在 high_level 模式下移动到 HDF5 记录的初始位姿
+
+        Args:
+            hdf_path: HDF5 文件路径
+            frame_idx: 初始帧索引
+            duration: 运动持续时间 (秒)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        with h5py.File(hdf_path, "r") as root:
+            arm_end_pos = root['/observation/state/end/position'][frame_idx]
+            effector_pos = root['/observation/state/effector/position'][frame_idx]
+            waist_pos = root['/observation/state/waist/position'][frame_idx]
+            head_pos = root['/observation/state/head/position'][frame_idx]
+
+        left_arm_pos = arm_end_pos[:3].tolist()
+        left_arm_quat = arm_end_pos[3:7].tolist()
+        right_arm_pos = arm_end_pos[7:10].tolist()
+        right_arm_quat = arm_end_pos[10:14].tolist()
+
+        gripper_left = float(effector_pos[0])
+        gripper_right = float(effector_pos[1])
+
+        waist_z = float(waist_pos[0])
+        waist_pitch = float(waist_pos[1])
+        waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
+
+        head_yaw = float(head_pos[0])
+        head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
+
+        self.move_arm_to_pose("left", left_arm_pos, left_arm_quat, duration=duration)
+        self.move_arm_to_pose("right", right_arm_pos, right_arm_quat, duration=duration)
+
+        self.set_waist_direct(waist_z, waist_pitch, waist_yaw)
+        self.set_head_direct(head_yaw, head_pitch)
+
+        self.control_gripper("left", gripper_left)
+        self.control_gripper("right", gripper_right)
 
     def set_waist_direct(self, z: float, pitch: float, yaw: float = 0.0):
         """
@@ -581,6 +623,33 @@ class ZerithSDK:
         target_pose.rotation = rotation
 
         return self.robot.setArm_high(arm_enum, target_pose)
+
+    def move_arm_to_pose(self, arm: str, position: List[float], rotation: List[float],
+                         duration: float = 2.0) -> bool:
+        """
+        使用高层接口控制手臂移动到目标位姿（自动插值）
+
+        Args:
+            arm: "left" 或 "right"
+            position: 目标位置 [x, y, z] (米)
+            rotation: 目标四元数 [qx, qy, qz, qw]
+            duration: 运动持续时间 (秒)
+
+        Returns:
+            bool: 是否成功
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, ArmAction, _, ArmEndPose = self._import_robot_sdk()
+
+        arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
+
+        target_pose = ArmEndPose()
+        target_pose.position = position
+        target_pose.rotation = rotation
+
+        return self.robot.setArmMove_high(arm_enum, target_pose, duration=duration, block=True)
 
     def move_arm_to_relative(self, arm: str, relative_position: List[float],
                              relative_rotation: List[float] = None,
