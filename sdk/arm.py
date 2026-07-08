@@ -91,8 +91,8 @@ class ArmController:
         arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
 
         target_pose = ArmEndPose()
-        target_pose.position = [position[0], position[1], position[2]]
-        target_pose.rotation = [rotation[0], rotation[1], rotation[2], rotation[3]]
+        target_pose.position = position
+        target_pose.rotation = rotation
 
         return self._robot.setArmMove_high(arm_enum, target_pose, duration=duration, block=True)
 
