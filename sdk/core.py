@@ -32,26 +32,6 @@ class CameraIntrinsics:
         ])
 
 
-class RobotPartBase:
-    def __init__(self, sdk):
-        self._sdk = sdk
-
-    @property
-    def _robot(self):
-        return self._sdk.robot
-
-    @property
-    def _robot_connected(self):
-        return self._sdk._robot_connected
-
-    def _import_robot_sdk(self):
-        return self._sdk._import_robot_sdk()
-
-    def _check_connected(self):
-        if not self._robot_connected:
-            raise RuntimeError("Robot not connected")
-
-
 class ZerithSDK:
     DEFAULT_GRPC_TARGET = "localhost:50051"
     DEFAULT_CAMERA_NAME = "rs/cam_high"
