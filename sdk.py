@@ -349,8 +349,8 @@ class ZerithSDK:
 
         _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
 
-        arm_motor_index = [eval(f'EtherCAT_Motor_Index.MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)] \
-                         + [eval(f'EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
+        arm_motor_index = [getattr(EtherCAT_Motor_Index, f'MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)] \
+                         + [getattr(EtherCAT_Motor_Index, f'MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
         waist_motor_index = [EtherCAT_Motor_Index.MOTOR_LIFT, EtherCAT_Motor_Index.MOTOR_WAIST_DOWN, EtherCAT_Motor_Index.MOTOR_WAIST_UP]
         head_motor_index = [EtherCAT_Motor_Index.MOTOR_HEAD_DOWN, EtherCAT_Motor_Index.MOTOR_HEAD_UP]
         motor_index = arm_motor_index + waist_motor_index + head_motor_index
@@ -499,7 +499,15 @@ class ZerithSDK:
 
     def stop_chassis(self) -> bool:
         """停止底盘"""
-        return self.move_chassis(0.0, 0.0)
+        if not self._robot_connected:
+            return True
+        try:
+            current_mode = self.get_current_mode()
+            if "HIGH_LEVEL" not in current_mode:
+                return True
+            return self.move_chassis(0.0, 0.0)
+        except Exception:
+            return True
 
     def move_arm(self, arm: str, position: List[float], rotation: List[float],
                  duration: float = 4.0, rate_hz: int = 500) -> bool:
