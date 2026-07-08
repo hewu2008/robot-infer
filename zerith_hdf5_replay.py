@@ -128,12 +128,9 @@ def main():
             sdk.connect_robot()
             logging.info("Robot connected successfully!")
 
-            logging.info("Switching to gravity compensation mode for initialization...")
-            sdk.switch_control_mode("gravity_compensation")
+            logging.info("Initializing robot in gravity compensation mode...")
+            sdk.init_robot("gravity_compensation")
             logging.info(f"Current mode: {sdk.get_current_mode()}")
-
-            logging.info("Initializing robot...")
-            sdk.robot.robot_init()
             logging.info("Robot initialized successfully!")
 
             target_joint = load_init_joint(args.hdf_path, frame_idx)
