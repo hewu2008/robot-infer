@@ -50,16 +50,16 @@ def execute_action_frame(sdk, actions, step_idx):
     head_yaw = float(head_pos[0])
     head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
 
-    sdk.set_arm_direct("left", left_arm_pos, left_arm_quat)
-    sdk.set_arm_direct("right", right_arm_pos, right_arm_quat)
+    sdk.arm.set_direct("left", left_arm_pos, left_arm_quat)
+    sdk.arm.set_direct("right", right_arm_pos, right_arm_quat)
 
-    sdk.control_gripper("left", gripper_left)
-    sdk.control_gripper("right", gripper_right)
+    sdk.gripper.control("left", gripper_left)
+    sdk.gripper.control("right", gripper_right)
 
-    sdk.move_chassis(chassis_speed_x, chassis_speed_yaw)
+    sdk.chassis.move(chassis_speed_x, chassis_speed_yaw)
 
-    sdk.set_waist_direct(waist_z, waist_pitch, waist_yaw)
-    sdk.set_head_direct(head_yaw, head_pitch)
+    sdk.waist.set_direct(waist_z, waist_pitch, waist_yaw)
+    sdk.head.set_direct(head_yaw, head_pitch)
 
 
 def main():
@@ -97,7 +97,7 @@ def main():
 
             logging.info("Initializing robot in high level mode...")
             sdk.init_robot("high_level")
-            logging.info(f"Current mode: {sdk.get_current_mode()}")
+            logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
             logging.info("Robot initialized successfully!")
 
             logging.info(f"Moving to initial pose from frame {frame_idx}...")
