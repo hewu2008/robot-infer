@@ -25,7 +25,7 @@ class GripperController:
             return st.Position_Actual
         return 0.0
 
-    def control(self, arm: str, position: float) -> bool:
+    def move_direct(self, arm: str, position: float) -> bool:
         self._check_connected()
 
         _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
@@ -44,12 +44,12 @@ class GripperController:
         return self._robot.setMotorControl_low(motor_index, mc)
 
     def open(self, arm: str) -> bool:
-        return self.control(arm, 0.0)
+        return self.move_direct(arm, 0.0)
 
     def close(self, arm: str) -> bool:
-        return self.control(arm, 0.8)
+        return self.move_direct(arm, 0.8)
 
-    def move(self, arm: str, position: float, duration: float = 2.0):
+    def move(self, arm: str, position: float, duration: float = 4.0):
         self._check_connected()
 
         cur_pos = self.get_state(arm)
@@ -60,5 +60,5 @@ class GripperController:
         for i in range(1, steps + 1):
             ratio = i / steps
             interp_pos = cur_pos + (position - cur_pos) * ratio
-            self.control(arm, interp_pos)
+            self.move_direct(arm, interp_pos)
             time.sleep(dt)

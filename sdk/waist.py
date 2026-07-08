@@ -36,7 +36,7 @@ class WaistController:
 
         return z, pitch, yaw
 
-    def set_direct(self, z: float, pitch: float, yaw: float = 0.0):
+    def move_direct(self, z: float, pitch: float, yaw: float = 0.0):
         self._check_connected()
 
         _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
@@ -52,7 +52,7 @@ class WaistController:
         end_pose = self._robot.armPoseToArmEndPose(waist_pose)
         self._robot.setWaist_high(end_pose)
 
-    def move(self, z: float, pitch: float, yaw: float = 0.0, duration: float = 2.0):
+    def move(self, z: float, pitch: float, yaw: float = 0.0, duration: float = 4.0):
         self._check_connected()
 
         _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()

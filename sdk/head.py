@@ -31,7 +31,7 @@ class HeadController:
 
         return yaw, pitch
 
-    def set_direct(self, yaw: float, pitch: float = 0.0):
+    def move_direct(self, yaw: float, pitch: float = 0.0):
         self._check_connected()
 
         _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
@@ -47,7 +47,7 @@ class HeadController:
         end_pose = self._robot.armPoseToArmEndPose(head_pose)
         self._robot.setHead_high(end_pose)
 
-    def move(self, yaw: float, pitch: float = 0.0, duration: float = 2.0):
+    def move(self, yaw: float, pitch: float = 0.0, duration: float = 4.0):
         self._check_connected()
 
         _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()

@@ -69,7 +69,7 @@ class ArmController:
 
         return True
 
-    def set_direct(self, arm: str, position: List[float], rotation: List[float]) -> bool:
+    def move_direct(self, arm: str, position: List[float], rotation: List[float]) -> bool:
         self._check_connected()
 
         _, _, _, _, ArmAction, _, ArmEndPose = self._import_robot_sdk()
@@ -83,7 +83,7 @@ class ArmController:
         return self._robot.setArm_high(arm_enum, target_pose)
 
     def move_to_pose(self, arm: str, position: List[float], rotation: List[float],
-                     duration: float = 2.0) -> bool:
+                     duration: float = 4.0) -> bool:
         self._check_connected()
 
         _, _, _, _, ArmAction, _, ArmEndPose = self._import_robot_sdk()

@@ -50,16 +50,16 @@ def execute_action_frame(sdk, actions, step_idx):
     head_yaw = float(head_pos[0])
     head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
 
-    sdk.arm.set_direct("left", left_arm_pos, left_arm_quat)
-    sdk.arm.set_direct("right", right_arm_pos, right_arm_quat)
+    sdk.arm.move_direct("left", left_arm_pos, left_arm_quat)
+    sdk.arm.move_direct("right", right_arm_pos, right_arm_quat)
 
-    sdk.gripper.control("left", gripper_left)
-    sdk.gripper.control("right", gripper_right)
+    sdk.gripper.move_direct("left", gripper_left)
+    sdk.gripper.move_direct("right", gripper_right)
 
-    sdk.chassis.move(chassis_speed_x, chassis_speed_yaw)
+    sdk.chassis.move_direct(chassis_speed_x, chassis_speed_yaw)
 
-    sdk.waist.set_direct(waist_z, waist_pitch, waist_yaw)
-    sdk.head.set_direct(head_yaw, head_pitch)
+    sdk.waist.move_direct(waist_z, waist_pitch, waist_yaw)
+    sdk.head.move_direct(head_yaw, head_pitch)
 
 
 def main():

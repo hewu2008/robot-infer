@@ -9,7 +9,7 @@ class ChassisController:
         if not self._robot_connected():
             raise RuntimeError("Robot not connected")
 
-    def move(self, speed_x: float, speed_yaw: float) -> bool:
+    def move_direct(self, speed_x: float, speed_yaw: float) -> bool:
         self._check_connected()
 
         _, _, _, _, _, _, _ = self._import_robot_sdk()
@@ -17,4 +17,4 @@ class ChassisController:
         return self._robot.setChassis_high(speed_x, speed_yaw)
 
     def stop(self) -> bool:
-        return self.move(0.0, 0.0)
+        return self.move_direct(0.0, 0.0)
