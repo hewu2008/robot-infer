@@ -40,9 +40,6 @@ def execute_action_frame(sdk, actions, step_idx):
     gripper_left = float(effector_pos[0])
     gripper_right = float(effector_pos[1])
 
-    chassis_speed_x = float(base_vel[0])
-    chassis_speed_yaw = float(base_vel[1])
-
     waist_z = float(waist_pos[0])
     waist_pitch = float(waist_pos[1])
     waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
@@ -55,8 +52,6 @@ def execute_action_frame(sdk, actions, step_idx):
 
     sdk.gripper.move("left", gripper_left)
     sdk.gripper.move("right", gripper_right)
-
-    # sdk.chassis.move(chassis_speed_x, chassis_speed_yaw)
 
     sdk.waist.move(waist_z, waist_pitch, waist_yaw)
     sdk.head.move(head_yaw, head_pitch)

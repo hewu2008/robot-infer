@@ -81,6 +81,7 @@ class ZerithSDK:
         self._head = None
         self._chassis = None
         self._motor = None
+        self._camera = None
 
     def __enter__(self):
         return self
@@ -129,6 +130,13 @@ class ZerithSDK:
             from .motor import MotorController
             self._motor = MotorController(self)
         return self._motor
+
+    @property
+    def camera(self):
+        if self._camera is None:
+            from .camera import CameraController
+            self._camera = CameraController(self)
+        return self._camera
 
     def _import_camera_client(self):
         import sys

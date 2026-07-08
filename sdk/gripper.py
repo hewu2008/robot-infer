@@ -28,20 +28,14 @@ class GripperController:
     def move_direct(self, arm: str, position: float) -> bool:
         self._check_connected()
 
-        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+        _, _, Motor_Control, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
 
         motor_index = EtherCAT_Motor_Index.MOTOR_LEFT_ARM_8 if arm == "left" else EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_8
 
-        ret, st = self._robot.getMotorState(motor_index)
-        if not ret:
-            return False
-
-        _, Motor_Control, _, _, _, _, _ = self._import_robot_sdk()
         mc = Motor_Control()
         mc.Position = position
-        mc.Mode = st.Mode
 
-        return self._robot.setMotorControl_low(motor_index, mc)
+        return self._robot.setGripper_high(motor_index, mc)
 
     def open(self, arm: str) -> bool:
         return self.move_direct(arm, 0.0)
