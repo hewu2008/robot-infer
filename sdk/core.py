@@ -138,29 +138,6 @@ class ZerithSDK:
             self._camera = CameraController(self)
         return self._camera
 
-    def _import_camera_client(self):
-        import sys
-        import os
-        lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
-        if lib_path not in sys.path:
-            sys.path.insert(0, lib_path)
-        proto_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proto")
-        if proto_path not in sys.path:
-            sys.path.insert(0, proto_path)
-        try:
-            from camera_client import CameraClient
-            return CameraClient
-        except ImportError as e:
-            import platform
-            py_version = platform.python_version()
-            raise RuntimeError(
-                f"camera_client module not found. "
-                f"Current Python version: {py_version}. "
-                f"The .so file is compiled for Python 3.10. "
-                f"Ensure using Python 3.10 environment. "
-                f"Error: {e}"
-            )
-
     def _import_robot_sdk(self):
         import sys
         import os
@@ -183,78 +160,6 @@ class ZerithSDK:
                 f"Ensure using Python 3.10 environment. "
                 f"Error: {e}"
             )
-
-    def connect_camera(self) -> bool:
-        if self._camera_started:
-            return True
-        CameraClient = self._import_camera_client()
-        self.camera_client = CameraClient(grpc_target=self.grpc_target)
-        self.camera_client.start()
-        self._camera_started = True
-        return True
-
-    def disconnect_camera(self) -> bool:
-        if self.camera_client and self._camera_started:
-            self.camera_client.stop()
-            self._camera_started = False
-            self.camera_client = None
-        return True
-
-    def capture_rgbd(self, max_retries: int = 50, timeout_ms: int = 100) -> Tuple[np.ndarray, np.ndarray]:
-        return self.capture_camera_rgbd(self.camera_name, max_retries, timeout_ms)
-
-    def capture_camera_rgbd(self, camera_name: str, max_retries: int = 50, timeout_ms: int = 100) -> Tuple[np.ndarray, np.ndarray]:
-        if not self._camera_started:
-            self.connect_camera()
-
-        for _ in range(max_retries):
-            depth_data = self.camera_client.get_latest_depth(camera_name)
-            color_data = self.camera_client.get_latest_frame(camera_name)
-
-            if depth_data is not None and color_data is not None:
-                depth_raw_mm, _ = depth_data
-                color_raw, _ = color_data
-
-                depth_m = depth_raw_mm.astype(np.float32) / 1000.0
-
-                return color_raw, depth_m
-
-            time.sleep(timeout_ms / 1000.0)
-
-        raise TimeoutError(f"Failed to capture RGBD data from {camera_name} after {max_retries} retries")
-
-    def capture_left_wrist_rgbd(self, max_retries: int = 50, timeout_ms: int = 100) -> Tuple[np.ndarray, np.ndarray]:
-        return self.capture_camera_rgbd(self.left_wrist_camera, max_retries, timeout_ms)
-
-    def capture_right_wrist_rgbd(self, max_retries: int = 50, timeout_ms: int = 100) -> Tuple[np.ndarray, np.ndarray]:
-        return self.capture_camera_rgbd(self.right_wrist_camera, max_retries, timeout_ms)
-
-    def get_wrist_camera_pose(self, arm: str) -> Tuple[List[float], List[float]]:
-        if not self._robot_connected:
-            raise RuntimeError("Robot not connected")
-
-        _, _, _, _, ArmAction, _, _ = self._import_robot_sdk()
-
-        arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
-
-        ok, cam_state = self.robot.getHandCameraRelative(arm_enum)
-
-        if not ok:
-            raise RuntimeError(f"Failed to get {arm} wrist camera pose")
-
-        position = getattr(cam_state, "position", None)
-        rotation = getattr(cam_state, "rotation", None)
-
-        if position is None or rotation is None:
-            raise RuntimeError(f"Invalid {arm} wrist camera state data")
-
-        return position, rotation
-
-    def get_left_wrist_camera_pose(self) -> Tuple[List[float], List[float]]:
-        return self.get_wrist_camera_pose("left")
-
-    def get_right_wrist_camera_pose(self) -> Tuple[List[float], List[float]]:
-        return self.get_wrist_camera_pose("right")
 
     def get_camera_intrinsics(self) -> CameraIntrinsics:
         return self.intrinsics
@@ -314,26 +219,6 @@ class ZerithSDK:
         if self.robot and hasattr(self.robot, "robot_deinit"):
             return self.robot.robot_deinit()
         return True
-
-    def get_arm_state(self, arm: str) -> Tuple[List[float], List[float]]:
-        return self.arm.get_state(arm)
-
-    def get_head_camera_pose(self) -> Tuple[List[float], List[float]]:
-        if not self._robot_connected:
-            raise RuntimeError("Robot not connected")
-
-        ok, cam_state = self.robot.getHeadCameraRelative()
-
-        if not ok:
-            raise RuntimeError("Failed to get head camera pose")
-
-        position = getattr(cam_state, "position", None)
-        rotation = getattr(cam_state, "rotation", None)
-
-        if position is None or rotation is None:
-            raise RuntimeError("Invalid head camera state data")
-
-        return position, rotation
 
     def get_robot_info(self) -> dict:
         if not self._robot_connected:
@@ -403,7 +288,8 @@ class ZerithSDK:
         self.waist.move(waist_z, waist_pitch, waist_yaw, duration=duration)
 
     def close(self):
-        self.disconnect_camera()
+        if self._camera:
+            self._camera.disconnect()
         self.disconnect_robot()
 
 import numpy as np
