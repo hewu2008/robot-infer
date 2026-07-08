@@ -585,34 +585,11 @@ class ZerithSDK:
             raise RuntimeError("Robot not connected")
 
         with h5py.File(hdf_path, "r") as root:
-            arm_end_pos = root['/observation/state/end/position'][frame_idx]
-            effector_pos = root['/observation/state/effector/position'][frame_idx]
             waist_pos = root['/observation/state/waist/position'][frame_idx]
-            head_pos = root['/observation/state/head/position'][frame_idx]
-
-        left_arm_pos = arm_end_pos[:3].tolist()
-        left_arm_quat = arm_end_pos[3:7].tolist()
-        right_arm_pos = arm_end_pos[7:10].tolist()
-        right_arm_quat = arm_end_pos[10:14].tolist()
-
-        gripper_left = float(effector_pos[0])
-        gripper_right = float(effector_pos[1])
-
         waist_z = float(waist_pos[0])
         waist_pitch = float(waist_pos[1])
         waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
-
-        head_yaw = float(head_pos[0])
-        head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
-
-        self.move_arm_to_pose("left", left_arm_pos, left_arm_quat, duration=duration)
-        self.move_arm_to_pose("right", right_arm_pos, right_arm_quat, duration=duration)
-
         self.move_waist(waist_z, waist_pitch, waist_yaw, duration=duration)
-        self.move_head(head_yaw, head_pitch, duration=duration)
-
-        self.move_gripper("left", gripper_left, duration=duration)
-        self.move_gripper("right", gripper_right, duration=duration)
 
     def set_waist_direct(self, z: float, pitch: float, yaw: float = 0.0):
         """
