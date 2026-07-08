@@ -310,6 +310,165 @@ class ZerithSDK:
             return self.robot.robot_deinit()
         return True
 
+    def switch_control_mode(self, mode: str) -> bool:
+        """
+        切换机器人控制模式
+
+        Args:
+            mode: "high_level", "low_level", 或 "gravity_compensation"
+
+        Returns:
+            bool: 是否成功
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, MotorControlMode, _, _, _, _, _ = self._import_robot_sdk()
+
+        mode_map = {
+            "high_level": MotorControlMode.HIGH_LEVEL,
+            "low_level": MotorControlMode.LOW_LEVEL,
+            "gravity_compensation": MotorControlMode.GRAVITY_COMPENSATION_LEVEL
+        }
+
+        if mode not in mode_map:
+            raise ValueError(f"Invalid mode: {mode}. Must be one of {list(mode_map.keys())}")
+
+        return self.robot.switchControlMode(mode_map[mode])
+
+    def get_current_mode(self) -> str:
+        """获取当前控制模式"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+        return str(self.robot.getCurrentMode())
+
+    def get_motor_indices(self):
+        """获取电机索引映射"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        arm_motor_index = [eval(f'EtherCAT_Motor_Index.MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)] \
+                         + [eval(f'EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
+        waist_motor_index = [EtherCAT_Motor_Index.MOTOR_LIFT, EtherCAT_Motor_Index.MOTOR_WAIST_DOWN, EtherCAT_Motor_Index.MOTOR_WAIST_UP]
+        head_motor_index = [EtherCAT_Motor_Index.MOTOR_HEAD_DOWN, EtherCAT_Motor_Index.MOTOR_HEAD_UP]
+        motor_index = arm_motor_index + waist_motor_index + head_motor_index
+
+        return arm_motor_index, waist_motor_index, head_motor_index, motor_index
+
+    def get_joint_position(self, motor_index) -> np.ndarray:
+        """获取当前关节位置"""
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        joint_position = np.zeros(len(motor_index))
+        for idx, motor_idx in enumerate(motor_index):
+            ret, st = self.robot.getMotorState(motor_idx)
+            if ret:
+                joint_position[idx] = st.Position_Actual
+        return joint_position
+
+    def set_motor_low(self, motor_idx, pos: float):
+        """
+        低级控制：设置单个电机位置
+
+        Args:
+            motor_idx: 电机索引
+            pos: 目标位置
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, Motor_Control, _, _, _, _ = self._import_robot_sdk()
+        mc = Motor_Control()
+        mc.Position = pos
+        self.robot.setMotorControl_low(motor_idx, mc)
+
+    def move_to_target_joint(self, target_joint: np.ndarray, duration: float = 2.0):
+        """
+        关节空间插值移动到目标关节位置
+
+        Args:
+            target_joint: 目标关节向量
+            duration: 运动持续时间 (秒)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, _, _, _ = self._import_robot_sdk()
+
+        _, _, _, motor_index = self.get_motor_indices()
+
+        current_joint_positions = self.get_joint_position(motor_index)
+
+        target_joint_positions = np.asarray(target_joint, dtype=np.float32)
+        if len(target_joint_positions) >= len(motor_index):
+            target_joint_positions = target_joint_positions[:len(motor_index)]
+        else:
+            pad_width = len(motor_index) - len(target_joint_positions)
+            target_joint_positions = np.pad(target_joint_positions, (0, pad_width), mode="constant", constant_values=0.0)
+
+        steps = 1000
+
+        for step in range(steps):
+            alpha = (step + 1) / steps
+            interpolated_positions = (1 - alpha) * current_joint_positions + alpha * target_joint_positions
+
+            for idx, motor_idx in enumerate(motor_index):
+                self.set_motor_low(motor_idx, float(interpolated_positions[idx]))
+
+            time.sleep(duration / steps)
+
+    def set_waist_direct(self, z: float, pitch: float, yaw: float = 0.0):
+        """
+        直接设置腰部位姿（无插值）
+
+        Args:
+            z: 腰部高度 (米)
+            pitch: 俯仰角 (弧度)
+            yaw: 偏航角 (弧度)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
+
+        waist_pose = ArmPose()
+        waist_pose.x = 0.0
+        waist_pose.y = 0.0
+        waist_pose.z = z
+        waist_pose.roll = 0.0
+        waist_pose.pitch = pitch
+        waist_pose.yaw = yaw
+
+        end_pose = self.robot.armPoseToArmEndPose(waist_pose)
+        self.robot.setWaist_high(end_pose)
+
+    def set_head_direct(self, yaw: float, pitch: float = 0.0):
+        """
+        直接设置头部位姿（无插值）
+
+        Args:
+            yaw: 偏航角 (弧度)
+            pitch: 俯仰角 (弧度)
+        """
+        if not self._robot_connected:
+            raise RuntimeError("Robot not connected")
+
+        _, _, _, _, _, ArmPose, ArmEndPose = self._import_robot_sdk()
+
+        head_pose = ArmPose()
+        head_pose.x = 0.0
+        head_pose.y = 0.0
+        head_pose.z = 0.0
+        head_pose.roll = 0.0
+        head_pose.pitch = pitch
+        head_pose.yaw = yaw
+
+        end_pose = self.robot.armPoseToArmEndPose(head_pose)
+        self.robot.setHead_high(end_pose)
+
     def move_chassis(self, speed_x: float, speed_yaw: float, duration: float = 0.0,
                      step_interval: float = 0.2) -> bool:
         """

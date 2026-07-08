@@ -57,59 +57,6 @@ def extract_actions_from_hdf5(root):
     }
 
 
-def get_motor_indices(sdk):
-    """Get motor indices mapping."""
-    _, _, _, EtherCAT_Motor_Index, _, _, _ = sdk._import_robot_sdk()
-    
-    arm_motor_index = [eval(f'EtherCAT_Motor_Index.MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)] \
-                     + [eval(f'EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
-    waist_motor_index = [EtherCAT_Motor_Index.MOTOR_LIFT, EtherCAT_Motor_Index.MOTOR_WAIST_DOWN, EtherCAT_Motor_Index.MOTOR_WAIST_UP]
-    head_motor_index = [EtherCAT_Motor_Index.MOTOR_HEAD_DOWN, EtherCAT_Motor_Index.MOTOR_HEAD_UP]
-    motor_index = arm_motor_index + waist_motor_index + head_motor_index
-    
-    return arm_motor_index, waist_motor_index, head_motor_index, motor_index
-
-
-def get_joint_position(sdk, motor_index):
-    """Get current joint positions."""
-    joint_position = np.zeros(len(motor_index))
-    for idx, motor_idx in enumerate(motor_index):
-        ret, st = sdk.robot.getMotorState(motor_idx)
-        if ret:
-            joint_position[idx] = st.Position_Actual
-    return joint_position
-
-
-def send_motor(sdk, idx, pos=None):
-    """Send motor position command."""
-    _, _, Motor_Control, _, _, _, _ = sdk._import_robot_sdk()
-    mc = Motor_Control()
-    if pos is not None:
-        mc.Position = pos
-    sdk.robot.setMotorControl_low(idx, mc)
-
-
-def move_to_target_joint(sdk, target_joint, motor_index, inter_time=2.0):
-    """Move robot to target joint positions with interpolation."""
-    logging.info("Moving to target pose...")
-    
-    current_joint_positions = get_joint_position(sdk, motor_index)
-    target_joint_positions = fit_joint_dim(target_joint, len(motor_index))
-    
-    steps = 1000
-    
-    for step in range(steps):
-        alpha = (step + 1) / steps
-        interpolated_positions = (1 - alpha) * current_joint_positions + alpha * target_joint_positions
-        
-        for idx, motor_idx in enumerate(motor_index):
-            send_motor(sdk, motor_idx, pos=float(interpolated_positions[idx]))
-        
-        time.sleep(inter_time / steps)
-    
-    logging.info("Reached target pose.")
-
-
 def execute_action_frame(sdk, actions, step_idx):
     """Execute a single action frame from HDF5 data."""
     arm_end_pos = actions['arm_end_pos'][step_idx]
@@ -144,29 +91,8 @@ def execute_action_frame(sdk, actions, step_idx):
 
     sdk.move_chassis(chassis_speed_x, chassis_speed_yaw)
 
-    if hasattr(sdk.robot, 'setWaist_high'):
-        _, _, _, _, _, ArmPose, ArmEndPose = sdk._import_robot_sdk()
-        waist_pose = ArmPose()
-        waist_pose.x = 0.0
-        waist_pose.y = 0.0
-        waist_pose.z = waist_z
-        waist_pose.roll = 0.0
-        waist_pose.pitch = waist_pitch
-        waist_pose.yaw = waist_yaw
-        end_pose = sdk.robot.armPoseToArmEndPose(waist_pose)
-        sdk.robot.setWaist_high(end_pose)
-
-    if hasattr(sdk.robot, 'setHead_high'):
-        _, _, _, _, _, ArmPose, ArmEndPose = sdk._import_robot_sdk()
-        head_pose = ArmPose()
-        head_pose.x = 0.0
-        head_pose.y = 0.0
-        head_pose.z = 0.0
-        head_pose.roll = 0.0
-        head_pose.pitch = head_pitch
-        head_pose.yaw = head_yaw
-        end_pose = sdk.robot.armPoseToArmEndPose(head_pose)
-        sdk.robot.setHead_high(end_pose)
+    sdk.set_waist_direct(waist_z, waist_pitch, waist_yaw)
+    sdk.set_head_direct(head_yaw, head_pitch)
 
 
 def main():
@@ -202,28 +128,24 @@ def main():
             sdk.connect_robot()
             logging.info("Robot connected successfully!")
 
-            _, MotorControlMode, _, _, _, _, _ = sdk._import_robot_sdk()
-            
-            arm_motor_index, waist_motor_index, head_motor_index, motor_index = get_motor_indices(sdk)
-            
             logging.info("Switching to gravity compensation mode for initialization...")
-            sdk.robot.switchControlMode(MotorControlMode.GRAVITY_COMPENSATION_LEVEL)
-            logging.info(f"Current mode: {sdk.robot.getCurrentMode()}")
+            sdk.switch_control_mode("gravity_compensation")
+            logging.info(f"Current mode: {sdk.get_current_mode()}")
 
             logging.info("Initializing robot...")
             sdk.robot.robot_init()
             logging.info("Robot initialized successfully!")
 
             target_joint = load_init_joint(args.hdf_path, frame_idx)
-            logging.info(f"Target joint shape: {target_joint.shape}, motor_num: {len(motor_index)}")
-            
-            move_to_target_joint(sdk, target_joint, motor_index)
-            
+            logging.info(f"Target joint shape: {target_joint.shape}")
+
+            sdk.move_to_target_joint(target_joint)
+
             time.sleep(args.post_init_sleep)
 
             logging.info("Switching to high level mode for replay...")
-            sdk.robot.switchControlMode(MotorControlMode.HIGH_LEVEL)
-            logging.info(f"Current mode: {sdk.robot.getCurrentMode()}")
+            sdk.switch_control_mode("high_level")
+            logging.info(f"Current mode: {sdk.get_current_mode()}")
 
             frame_duration = 1.0 / args.fps
             logging.info(f"Starting replay at {args.fps} FPS (frame duration: {frame_duration:.4f}s)")
@@ -248,7 +170,7 @@ def main():
             logging.error(f"Error during replay: {e}", exc_info=True)
         finally:
             logging.info("Stopping chassis...")
-            sdk.move_chassis(0.0, 0.0)
+            sdk.stop_chassis()
             time.sleep(0.5)
             logging.info("Cleaning up...")
             sdk.disconnect_robot()
