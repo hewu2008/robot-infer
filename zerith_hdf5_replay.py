@@ -1,33 +1,52 @@
 import argparse
 import logging
 import time
-import sys
 
 import h5py
 import numpy as np
 
-sys.path.append('/home/robot/hewu/alg-product/ZERITH_ACT_OPEN')
-sys.path.append('/home/robot/hewu/alg-product/ZERITH_ACT_OPEN/robot_infer')
-
-from robot_infer.inference_robot import load_init_joint, fit_joint_dim
-
 from sdk import ZerithSDK
+
+
+def load_init_joint(hdf_path, frame_idx):
+    """Load initial joint position from HDF5 file."""
+    with h5py.File(hdf_path, "r") as root:
+        arm = np.asarray(root["/observation/state/arm/position"][frame_idx], dtype=np.float32)
+        effector = np.asarray(root["/observation/state/effector/position"][frame_idx], dtype=np.float32)
+        waist = np.asarray(root["/observation/state/waist/position"][frame_idx], dtype=np.float32)
+        head = np.asarray(root["/observation/state/head/position"][frame_idx], dtype=np.float32)
+        base = np.asarray(root["/observation/state/base/velocity"][frame_idx], dtype=np.float32)
+
+    return np.concatenate(
+        [
+            arm[:7],
+            effector[:-1],
+            arm[7:],
+            effector[-1:],
+            waist,
+            head,
+            base,
+        ],
+        axis=0,
+    ).astype(np.float32)
+
+
+def fit_joint_dim(joint, target_dim):
+    """Fit joint array to target dimension."""
+    joint = np.asarray(joint, dtype=np.float32)
+    if len(joint) >= target_dim:
+        return joint[:target_dim]
+    pad_width = target_dim - len(joint)
+    return np.pad(joint, (0, pad_width), mode="constant", constant_values=0.0)
 
 
 def extract_actions_from_hdf5(root):
     """Extract action arrays from HDF5 file."""
-    if '/action/end/position' in root:
-        arm_end_pos = root['/action/end/position'][()]
-        effector_pos = root['/action/effector/position'][()]
-        waist_pos = root['/action/waist/position'][()]
-        head_pos = root['/action/head/position'][()]
-        base_vel = root['/action/base/velocity'][()]
-    else:
-        arm_end_pos = root['/observation/state/end/position'][()]
-        effector_pos = root['/observation/state/effector/position'][()]
-        waist_pos = root['/observation/state/waist/position'][()]
-        head_pos = root['/observation/state/head/position'][()]
-        base_vel = root['/observation/state/base/velocity'][()]
+    arm_end_pos = root['/action/end/position'][()]
+    effector_pos = root['/action/effector/position'][()]
+    waist_pos = root['/action/waist/position'][()]
+    head_pos = root['/action/head/position'][()]
+    base_vel = root['/action/base/velocity'][()]
 
     return {
         'arm_end_pos': arm_end_pos,
