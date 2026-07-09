@@ -24,7 +24,7 @@ def resize_and_pad(image, target_size=256):
     return padded
 
 
-def capture_camera_frames(sdk):
+def capture_camera_frames(sdk: ZerithSDK):
     head_rgb, head_depth = sdk.camera.capture_head_rgbd()
     left_wrist_rgb, left_wrist_depth = sdk.camera.capture_left_wrist_rgbd()
     right_wrist_rgb, right_wrist_depth = sdk.camera.capture_right_wrist_rgbd()

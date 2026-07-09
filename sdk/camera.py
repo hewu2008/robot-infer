@@ -37,7 +37,7 @@ class CameraController:
         if self._camera_started:
             return True
         CameraClient = self._import_camera_client()
-        self._camera_client = CameraClient(grpc_target=self._sdk.grpc_target)
+        self._camera_client = CameraClient(grpc_target=self._sdk.grpc_target, enable_depth=True)
         self._camera_client.start()
         self._camera_started = True
         return True
