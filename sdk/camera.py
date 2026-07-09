@@ -13,10 +13,10 @@ class CameraController:
         self._camera_started = False
 
     def _import_camera_client(self):
-        lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
+        lib_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib")
         if lib_path not in sys.path:
             sys.path.insert(0, lib_path)
-        proto_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "proto")
+        proto_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "proto")
         if proto_path not in sys.path:
             sys.path.insert(0, proto_path)
         try:
