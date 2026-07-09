@@ -3,7 +3,7 @@ export LD_LIBRARY_PATH=/usr/lib64:/usr/lib:$LD_LIBRARY_PATH
 
 save_root=${1:-'./runtime/results'}
 task_name=${2:-"insert_screw_into_the_hole"}
-PORT=${PORT:-8000}
+PORT=${PORT:-9000}
 
 sudo /home/robot/miniconda3/envs/lingbot-va/bin/python zerith_sdk_policy.py \
     --host 10.42.0.1 \
