@@ -54,7 +54,7 @@ class WebsocketClientPolicy:
         return unpackb(response)
 
 
-def save_video(obs_list, save_path, fps=15, video_names=None):
+def save_video(obs_list, save_path, fps=30, video_names=None):
     if not obs_list:
         logging.warning("No observations to save")
         return
@@ -104,29 +104,31 @@ def save_video(obs_list, save_path, fps=15, video_names=None):
     logging.info(f"Video saved to: {save_path}")
 
 
-def execute_action(sdk: ZerithSDK, actions: np.ndarray):
+def execute_joint_commands(sdk: ZerithSDK, joint_commands: np.ndarray):
     """
-    Execute action to control robot using low-level motor control.
+    Execute joint commands to control robot using low-level motor control.
     
     Args:
         sdk: ZerithSDK instance
-        action: action data containing joint positions
-            - waist: z, pitch, yaw = 3
-            - arm joints: left (7 joints) + right (7 joints) = 14 joints
-            - gripper: left + right = 2
+        joint_commands: 1D array containing joint positions for a single timestep
+            - [0-2]: waist (z, pitch, yaw)
+            - [3-9]: left arm joints (7 joints)
+            - [10-16]: right arm joints (7 joints)
+            - [17]: left gripper
+            - [18]: right gripper
     """
-    if actions.size == 0:
+    if joint_commands.size == 0:
         return
 
-    waist_z = float(actions[0]) if len(actions) > 0 else 0.0
-    waist_pitch = float(actions[1]) if len(actions) > 1 else 0.0
-    waist_yaw = float(actions[2]) if len(actions) > 2 else 0.0
+    waist_z = float(joint_commands[0]) if len(joint_commands) > 0 else 0.0
+    waist_pitch = float(joint_commands[1]) if len(joint_commands) > 1 else 0.0
+    waist_yaw = float(joint_commands[2]) if len(joint_commands) > 2 else 0.0
 
-    left_arm_joints = actions[3:10].tolist()
-    right_arm_joints = actions[10:17].tolist()
+    left_arm_joints = joint_commands[3:10].tolist()
+    right_arm_joints = joint_commands[10:17].tolist()
 
-    gripper_left = float(actions[17]) if len(actions) > 17 else 0.0
-    gripper_right = float(actions[18]) if len(actions) > 18 else 0.0
+    gripper_left = float(joint_commands[17]) if len(joint_commands) > 17 else 0.0
+    gripper_right = float(joint_commands[18]) if len(joint_commands) > 18 else 0.0
 
     sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=0)
@@ -181,9 +183,9 @@ def get_camera_obs(sdk: ZerithSDK):
     left_wrist_rgb_rgb = cv2.cvtColor(left_wrist_rgb, cv2.COLOR_BGR2RGB)
     right_wrist_rgb_rgb = cv2.cvtColor(right_wrist_rgb, cv2.COLOR_BGR2RGB)
 
-    head_rgb_rgb = resize_and_pad(head_rgb_rgb, 256)
-    left_wrist_rgb_rgb = resize_and_pad(left_wrist_rgb_rgb, 256)
-    right_wrist_rgb_rgb = resize_and_pad(right_wrist_rgb_rgb, 256)
+    head_rgb_rgb = resize_and_pad(head_rgb_rgb, TARGET_SIZE)
+    left_wrist_rgb_rgb = resize_and_pad(left_wrist_rgb_rgb, TARGET_SIZE)
+    right_wrist_rgb_rgb = resize_and_pad(right_wrist_rgb_rgb, TARGET_SIZE)
 
     return {
         "observation.images.cam_high": head_rgb_rgb,
@@ -257,29 +259,29 @@ def main():
             obs_frames = [first_obs]
         
         ret = policy_on_device.infer(dict(obs=obs_frames, prompt=prompt))
-        action = ret.get('action', np.array([]))
+        action_sequence = ret.get('action', np.array([]))
         
-        if action.size == 0:
+        if action_sequence.size == 0:
             logging.warning(f"Iteration {i+1}: No action returned")
             break
         
-        logging.info(f"Iteration {i+1}/{args.num_iterations}: Action shape = {action.shape}")
+        logging.info(f"Iteration {i+1}/{args.num_iterations}: Action sequence shape = {action_sequence.shape}")
 
         frame_duration = 1.0 / args.fps
         start_idx = 1 if first else 0
 
-        for frame_idx in range(start_idx, action.shape[1]):
-            for action_idx in range(action.shape[2]):
+        for frame_idx in range(start_idx, action_sequence.shape[1]):
+            for substep_idx in range(action_sequence.shape[2]):
                 cycle_start = time.time()
                 
-                actions = action[:, frame_idx, action_idx]
-                logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={actions.shape}")
+                joint_commands = action_sequence[:, frame_idx, substep_idx]
+                logging.debug(f"  Executing frame={frame_idx}, substep={substep_idx}, shape={joint_commands.shape}")
 
-                execute_action(sdk, actions)
+                execute_joint_commands(sdk, joint_commands)
 
                 current_obs = get_camera_obs(sdk)
 
-                if (action_idx + 1) % (action.shape[2] // 4) == 0:
+                if (substep_idx + 1) % (action_sequence.shape[2] // 4) == 0:
                     full_obs_list.append(current_obs)
                     key_frame_list.append(current_obs)
                 
@@ -291,11 +293,11 @@ def main():
 
         if key_frame_list:
             first_obs = key_frame_list[-1]
-            full_action = np.zeros((30, action.shape[1], action.shape[2]), dtype=np.float32)
+            full_action_sequence = np.zeros((30, action_sequence.shape[1], action_sequence.shape[2]), dtype=np.float32)
             used_action_channel_ids = list(range(11, 14)) + list(range(14, 28)) + list(range(28, 30))
             for i, j in enumerate(used_action_channel_ids):
-                full_action[j] = action[i]
-            policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, prompt=prompt, state=full_action))
+                full_action_sequence[j] = action_sequence[i]
+            policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, prompt=prompt, state=full_action_sequence))
             key_frame_list = []
 
     logging.info(f"Testing completed. Total observations: {len(full_obs_list)}")
@@ -309,5 +311,5 @@ def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
     main()
