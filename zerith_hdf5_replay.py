@@ -10,7 +10,7 @@ from sdk import ZerithSDK
 
 def extract_actions_from_hdf5(root):
     """Extract action arrays from HDF5 file."""
-    arm_joint_pos = root['/observation/state/arm/position'][()]
+    arm_joint_pos = root['/action/state/arm/position'][()]
     effector_pos = root['/action/effector/position'][()]
     waist_pos = root['/action/waist/position'][()]
     head_pos = root['/action/head/position'][()]
@@ -95,14 +95,11 @@ def main():
             logging.info("Robot initialized successfully!")
 
             logging.info(f"Moving to initial pose from frame {frame_idx}...")
-            initial_actions = {
-                'arm_joint_pos': np.array([actions['arm_joint_pos'][frame_idx]]),
-                'effector_pos': np.array([actions['effector_pos'][frame_idx]]),
-                'waist_pos': np.array([actions['waist_pos'][frame_idx]]),
-                'head_pos': np.array([actions['head_pos'][frame_idx]]),
-                'base_vel': np.array([actions['base_vel'][frame_idx]]),
-            }
-            execute_action_frame(sdk, initial_actions, 0)
+            waist_pos = root['/observation/state/waist/position'][frame_idx]
+            waist_z = float(waist_pos[0])
+            waist_pitch = float(waist_pos[1])
+            waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
+            sdk.waist.move(waist_z, waist_pitch, waist_yaw, duration=2.0)
 
             time.sleep(args.post_init_sleep)
 

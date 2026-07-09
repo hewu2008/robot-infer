@@ -113,13 +113,34 @@ class MotorController:
             mc.KD = kd
         self._robot.setMotorControl_low(motor_idx, mc)
 
-    def set_joint_position(self, motor_indices, positions):
+    def set_joint_position(self, motor_indices, positions, interpolate_steps=500, duration=2.0):
         self._check_connected()
 
         positions = np.asarray(positions, dtype=np.float32)
-        for idx, motor_idx in enumerate(motor_indices):
-            if idx < len(positions):
-                self.set_motor_low(motor_idx, position=float(positions[idx]))
+
+        if interpolate_steps > 0:
+            current_joint_positions = self.get_joint_position(motor_indices)
+
+            if len(positions) >= len(motor_indices):
+                target_joint_positions = positions[:len(motor_indices)]
+            else:
+                pad_width = len(motor_indices) - len(positions)
+                target_joint_positions = np.pad(positions, (0, pad_width), mode="constant", constant_values=0.0)
+
+            dt = duration / interpolate_steps
+
+            for step in range(interpolate_steps):
+                alpha = (step + 1) / interpolate_steps
+                interpolated_positions = (1 - alpha) * current_joint_positions + alpha * target_joint_positions
+
+                for idx, motor_idx in enumerate(motor_indices):
+                    self.set_motor_low(motor_idx, position=float(interpolated_positions[idx]))
+
+                time.sleep(dt)
+        else:
+            for idx, motor_idx in enumerate(motor_indices):
+                if idx < len(positions):
+                    self.set_motor_low(motor_idx, position=float(positions[idx]))
 
     def move_to_target_joint(self, motor_indices, target_joint, duration=2.0, steps=1000):
         self._check_connected()
