@@ -10,7 +10,7 @@ from sdk import ZerithSDK
 
 def extract_actions_from_hdf5(root):
     """Extract action arrays from HDF5 file."""
-    arm_joint_pos = root['/action/state/arm/position'][()]
+    arm_joint_pos = root['/action/arm/position'][()]
     effector_pos = root['/action/effector/position'][()]
     waist_pos = root['/action/waist/position'][()]
     head_pos = root['/action/head/position'][()]
@@ -65,7 +65,7 @@ def main():
     parser.add_argument('--post_init_sleep', type=float, default=1.0, help='Sleep time after init move')
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
     with h5py.File(args.hdf_path, "r") as root:
         num_steps = root["/observation/state/arm/position"].shape[0]
@@ -82,54 +82,54 @@ def main():
         logging.info(f"  head_pos: shape={actions['head_pos'].shape}")
         logging.info(f"  base_vel: shape={actions['base_vel'].shape}")
 
-        sdk = ZerithSDK()
+        # sdk = ZerithSDK()
 
-        try:
-            logging.info("Connecting to robot...")
-            sdk.connect_robot()
-            logging.info("Robot connected successfully!")
+        # try:
+        #     logging.info("Connecting to robot...")
+        #     sdk.connect_robot()
+        #     logging.info("Robot connected successfully!")
 
-            logging.info("Initializing robot in low level mode...")
-            sdk.init_robot("low_level")
-            logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
-            logging.info("Robot initialized successfully!")
+        #     logging.info("Initializing robot in low level mode...")
+        #     sdk.init_robot("low_level")
+        #     logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
+        #     logging.info("Robot initialized successfully!")
 
-            logging.info(f"Moving to initial pose from frame {frame_idx}...")
-            waist_pos = root['/observation/state/waist/position'][frame_idx]
-            waist_z = float(waist_pos[0])
-            waist_pitch = float(waist_pos[1])
-            waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
-            sdk.waist.move(waist_z, waist_pitch, waist_yaw, duration=2.0)
+        #     logging.info(f"Moving to initial pose from frame {frame_idx}...")
+        #     waist_pos = root['/observation/state/waist/position'][frame_idx]
+        #     waist_z = float(waist_pos[0])
+        #     waist_pitch = float(waist_pos[1])
+        #     waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
+        #     sdk.waist.move(waist_z, waist_pitch, waist_yaw, duration=2.0)
 
-            time.sleep(args.post_init_sleep)
+        #     time.sleep(args.post_init_sleep)
 
-            logging.info("Ready for replay...")
+        #     logging.info("Ready for replay...")
 
-            frame_duration = 1.0 / args.fps
-            logging.info(f"Starting replay at {args.fps} FPS (frame duration: {frame_duration:.4f}s)")
+        #     frame_duration = 1.0 / args.fps
+        #     logging.info(f"Starting replay at {args.fps} FPS (frame duration: {frame_duration:.4f}s)")
 
-            for step_idx in range(max_steps):
-                cycle_start = time.time()
+        #     for step_idx in range(max_steps):
+        #         cycle_start = time.time()
 
-                execute_action_frame(sdk, actions, step_idx)
+        #         execute_action_frame(sdk, actions, step_idx)
 
-                if step_idx < 5 or (step_idx + 1) % 100 == 0:
-                    logging.info(f"Step {step_idx + 1}/{max_steps} completed")
+        #         if step_idx < 5 or (step_idx + 1) % 100 == 0:
+        #             logging.info(f"Step {step_idx + 1}/{max_steps} completed")
 
-                cycle_elapsed = time.time() - cycle_start
-                if cycle_elapsed < frame_duration:
-                    time.sleep(frame_duration - cycle_elapsed)
+        #         cycle_elapsed = time.time() - cycle_start
+        #         if cycle_elapsed < frame_duration:
+        #             time.sleep(frame_duration - cycle_elapsed)
 
-            logging.info("Replay completed successfully!")
+        #     logging.info("Replay completed successfully!")
 
-        except KeyboardInterrupt:
-            logging.info("Replay interrupted by user")
-        except Exception as e:
-            logging.error(f"Error during replay: {e}", exc_info=True)
-        finally:
-            logging.info("Cleaning up...")
-            sdk.disconnect_robot()
-            logging.info("Done")
+        # except KeyboardInterrupt:
+        #     logging.info("Replay interrupted by user")
+        # except Exception as e:
+        #     logging.error(f"Error during replay: {e}", exc_info=True)
+        # finally:
+        #     logging.info("Cleaning up...")
+        #     sdk.disconnect_robot()
+        #     logging.info("Done")
 
 
 if __name__ == "__main__":
