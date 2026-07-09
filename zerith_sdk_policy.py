@@ -130,9 +130,9 @@ def execute_joint_commands(sdk: ZerithSDK, joint_commands: np.ndarray):
     gripper_left = float(joint_commands[17]) if len(joint_commands) > 17 else 0.0
     gripper_right = float(joint_commands[18]) if len(joint_commands) > 18 else 0.0
 
-    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=0)
-    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=0)
-    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=20, duration=0.2)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=20, duration=0.2)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=20, duration=0.2)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left], interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right], interpolate_steps=0)
 
@@ -271,12 +271,13 @@ def main():
         start_idx = 1 if first else 0
 
         for frame_idx in range(start_idx, action_sequence.shape[1]):
+            logging.info(f"  Executing latent frame={frame_idx}")
+
             for substep_idx in range(action_sequence.shape[2]):
                 cycle_start = time.time()
                 
                 joint_commands = action_sequence[:, frame_idx, substep_idx]
-                logging.debug(f"  Executing frame={frame_idx}, substep={substep_idx}, shape={joint_commands.shape}")
-
+                
                 execute_joint_commands(sdk, joint_commands)
 
                 current_obs = get_camera_obs(sdk)
