@@ -53,7 +53,7 @@ def execute_action_frame(sdk: ZerithSDK, actions: dict, step_idx: int):
 
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left])
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right])
-    
+
     sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch])
 
 
@@ -109,17 +109,17 @@ def main():
             frame_duration = 1.0 / args.fps
             logging.info(f"Starting replay at {args.fps} FPS (frame duration: {frame_duration:.4f}s)")
 
-            for step_idx in range(max_steps):
-                cycle_start = time.time()
+            # for step_idx in range(max_steps):
+            #     cycle_start = time.time()
 
-                execute_action_frame(sdk, actions, step_idx)
+            #     execute_action_frame(sdk, actions, step_idx)
 
-                if step_idx < 5 or (step_idx + 1) % 100 == 0:
-                    logging.info(f"Step {step_idx + 1}/{max_steps} completed")
+            #     if step_idx < 5 or (step_idx + 1) % 100 == 0:
+            #         logging.info(f"Step {step_idx + 1}/{max_steps} completed")
 
-                cycle_elapsed = time.time() - cycle_start
-                if cycle_elapsed < frame_duration:
-                    time.sleep(frame_duration - cycle_elapsed)
+            #     cycle_elapsed = time.time() - cycle_start
+            #     if cycle_elapsed < frame_duration:
+            #         time.sleep(frame_duration - cycle_elapsed)
 
             logging.info("Replay completed successfully!")
 
