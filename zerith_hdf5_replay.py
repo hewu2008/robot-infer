@@ -7,16 +7,17 @@ import numpy as np
 
 from sdk import ZerithSDK
 
+
 def extract_actions_from_hdf5(root):
     """Extract action arrays from HDF5 file."""
-    arm_end_pos = root['/action/end/position'][()]
+    arm_joint_pos = root['/observation/state/arm/position'][()]
     effector_pos = root['/action/effector/position'][()]
     waist_pos = root['/action/waist/position'][()]
     head_pos = root['/action/head/position'][()]
     base_vel = root['/action/base/velocity'][()]
 
     return {
-        'arm_end_pos': arm_end_pos,
+        'arm_joint_pos': arm_joint_pos,
         'effector_pos': effector_pos,
         'waist_pos': waist_pos,
         'head_pos': head_pos,
@@ -25,17 +26,15 @@ def extract_actions_from_hdf5(root):
 
 
 def execute_action_frame(sdk: ZerithSDK, actions: dict, step_idx: int):
-    """Execute a single action frame from HDF5 data."""
-    arm_end_pos = actions['arm_end_pos'][step_idx]
+    """Execute a single action frame using low-level motor control."""
+    arm_joint_pos = actions['arm_joint_pos'][step_idx]
     effector_pos = actions['effector_pos'][step_idx]
     waist_pos = actions['waist_pos'][step_idx]
     head_pos = actions['head_pos'][step_idx]
     base_vel = actions['base_vel'][step_idx]
 
-    left_arm_pos = arm_end_pos[:3].tolist()
-    left_arm_quat = arm_end_pos[3:7].tolist()
-    right_arm_pos = arm_end_pos[7:10].tolist()
-    right_arm_quat = arm_end_pos[10:14].tolist()
+    left_arm_joints = arm_joint_pos[:7].tolist()
+    right_arm_joints = arm_joint_pos[7:14].tolist()
 
     gripper_left = float(effector_pos[0])
     gripper_right = float(effector_pos[1])
@@ -47,18 +46,18 @@ def execute_action_frame(sdk: ZerithSDK, actions: dict, step_idx: int):
     head_yaw = float(head_pos[0])
     head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
 
-    sdk.arm.move("left", left_arm_pos, left_arm_quat)
-    sdk.arm.move("right", right_arm_pos, right_arm_quat)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints)
 
-    sdk.gripper.move("left", gripper_left)
-    sdk.gripper.move("right", gripper_right)
+    sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left])
+    sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right])
 
-    sdk.waist.move(waist_z, waist_pitch, waist_yaw)
-    sdk.head.move(head_yaw, head_pitch)
+    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw])
+    sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch])
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Replay HDF5 recorded actions on robot')
+    parser = argparse.ArgumentParser(description='Replay HDF5 recorded actions on robot using low-level motor control')
     parser.add_argument('--hdf_path', type=str, required=True, help='Path to HDF5 file')
     parser.add_argument('--max_steps', type=int, default=0, help='Max steps to replay (0=all)')
     parser.add_argument('--fps', type=int, default=30, help='Frame rate for replay')
@@ -77,7 +76,7 @@ def main():
 
         actions = extract_actions_from_hdf5(root)
         logging.info(f"Action arrays loaded:")
-        logging.info(f"  arm_end_pos: shape={actions['arm_end_pos'].shape}")
+        logging.info(f"  arm_joint_pos: shape={actions['arm_joint_pos'].shape}")
         logging.info(f"  effector_pos: shape={actions['effector_pos'].shape}")
         logging.info(f"  waist_pos: shape={actions['waist_pos'].shape}")
         logging.info(f"  head_pos: shape={actions['head_pos'].shape}")
@@ -90,13 +89,20 @@ def main():
             sdk.connect_robot()
             logging.info("Robot connected successfully!")
 
-            logging.info("Initializing robot in high level mode...")
-            sdk.init_robot("high_level")
+            logging.info("Initializing robot in low level mode...")
+            sdk.init_robot("low_level")
             logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
             logging.info("Robot initialized successfully!")
 
             logging.info(f"Moving to initial pose from frame {frame_idx}...")
-            sdk.move_to_init_pose(args.hdf_path, frame_idx)
+            initial_actions = {
+                'arm_joint_pos': np.array([actions['arm_joint_pos'][frame_idx]]),
+                'effector_pos': np.array([actions['effector_pos'][frame_idx]]),
+                'waist_pos': np.array([actions['waist_pos'][frame_idx]]),
+                'head_pos': np.array([actions['head_pos'][frame_idx]]),
+                'base_vel': np.array([actions['base_vel'][frame_idx]]),
+            }
+            execute_action_frame(sdk, initial_actions, 0)
 
             time.sleep(args.post_init_sleep)
 
