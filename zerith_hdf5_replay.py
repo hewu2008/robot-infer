@@ -46,13 +46,14 @@ def execute_action_frame(sdk: ZerithSDK, actions: dict, step_idx: int):
     head_yaw = float(head_pos[0])
     head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
 
+    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw])
+
     sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints)
     sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints)
 
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left])
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right])
-
-    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw])
+    
     sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch])
 
 
