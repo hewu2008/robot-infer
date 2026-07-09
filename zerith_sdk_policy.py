@@ -245,8 +245,8 @@ def main():
     policy_on_device.infer(dict(reset=True, prompt=prompt))
     logging.info(f"Sent reset with prompt: {args.prompt}")
 
-    first_obs = get_camera_obs(sdk)
-    logging.info(f"First observation captured: cam_high={first_obs['observation.images.cam_high'].shape}")
+    current_obs = get_camera_obs(sdk)
+    logging.info(f"First observation captured: cam_high={current_obs['observation.images.cam_high'].shape}")
 
     full_obs_list = []
     key_frame_list = []
@@ -254,9 +254,9 @@ def main():
 
     for i in range(args.num_iterations):
         if first:
-            obs_frames = [first_obs, first_obs]
+            obs_frames = [current_obs, current_obs]
         else:
-            obs_frames = [first_obs]
+            obs_frames = [current_obs]
         
         ret = policy_on_device.infer(dict(obs=obs_frames, prompt=prompt))
         action_sequence = ret.get('action', np.array([]))
@@ -292,18 +292,18 @@ def main():
         first = False
 
         if key_frame_list:
-            first_obs = key_frame_list[-1]
+            current_obs = key_frame_list[-1]
             full_action_sequence = np.zeros((30, action_sequence.shape[1], action_sequence.shape[2]), dtype=np.float32)
             used_action_channel_ids = list(range(11, 14)) + list(range(14, 28)) + list(range(28, 30))
             for i, j in enumerate(used_action_channel_ids):
                 full_action_sequence[j] = action_sequence[i]
-            policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, prompt=prompt, state=full_action_sequence))
+            policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, imagine=False, state=full_action_sequence))
             key_frame_list = []
 
     logging.info(f"Testing completed. Total observations: {len(full_obs_list)}")
 
     video_save_path = os.path.join(args.save_root, args.task_name, f"{args.task_name}.mp4")
-    save_video(full_obs_list, video_save_path, fps=30)
+    save_video(full_obs_list, video_save_path, fps=args.fps)
 
     logging.info("Cleaning up resources...")
     sdk.close()
