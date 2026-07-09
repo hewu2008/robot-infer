@@ -13,64 +13,156 @@ class MotorController:
         if not self._robot_connected():
             raise RuntimeError("Robot not connected")
 
-    def get_motor_indices(self):
+    def get_arm_motor_indices(self, arm: str):
         self._check_connected()
 
         _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
 
-        arm_motor_index = [getattr(EtherCAT_Motor_Index, f'MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)] \
-                         + [getattr(EtherCAT_Motor_Index, f'MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
-        waist_motor_index = [EtherCAT_Motor_Index.MOTOR_LIFT, EtherCAT_Motor_Index.MOTOR_WAIST_DOWN, EtherCAT_Motor_Index.MOTOR_WAIST_UP]
-        head_motor_index = [EtherCAT_Motor_Index.MOTOR_HEAD_DOWN, EtherCAT_Motor_Index.MOTOR_HEAD_UP]
-        motor_index = arm_motor_index + waist_motor_index + head_motor_index
+        if arm == "left":
+            return [getattr(EtherCAT_Motor_Index, f'MOTOR_LEFT_ARM_{idx+1}') for idx in range(8)]
+        elif arm == "right":
+            return [getattr(EtherCAT_Motor_Index, f'MOTOR_RIGHT_ARM_{idx+1}') for idx in range(8)]
+        else:
+            raise ValueError(f"Invalid arm: {arm}. Must be 'left' or 'right'")
 
-        return arm_motor_index, waist_motor_index, head_motor_index, motor_index
-
-    def get_joint_position(self, motor_index):
+    def get_base_motor_indices(self):
         self._check_connected()
 
-        joint_position = np.zeros(len(motor_index))
-        for idx, motor_idx in enumerate(motor_index):
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        return [EtherCAT_Motor_Index.MOTOR_WHEEL_LEFT, EtherCAT_Motor_Index.MOTOR_WHEEL_RIGHT]
+
+    def get_effector_motor_indices(self, arm: str):
+        self._check_connected()
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        if arm == "left":
+            return [EtherCAT_Motor_Index.MOTOR_LEFT_ARM_8]
+        elif arm == "right":
+            return [EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_8]
+        else:
+            raise ValueError(f"Invalid arm: {arm}. Must be 'left' or 'right'")
+
+    def get_head_motor_indices(self):
+        self._check_connected()
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        return [EtherCAT_Motor_Index.MOTOR_HEAD_DOWN, EtherCAT_Motor_Index.MOTOR_HEAD_UP]
+
+    def get_waist_motor_indices(self):
+        self._check_connected()
+
+        _, _, _, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        return [EtherCAT_Motor_Index.MOTOR_LIFT, EtherCAT_Motor_Index.MOTOR_WAIST_DOWN, EtherCAT_Motor_Index.MOTOR_WAIST_UP]
+
+    def get_all_motor_indices(self):
+        self._check_connected()
+
+        return (
+            self.get_arm_motor_indices("left"),
+            self.get_arm_motor_indices("right"),
+            self.get_base_motor_indices(),
+            self.get_effector_motor_indices("left"),
+            self.get_effector_motor_indices("right"),
+            self.get_head_motor_indices(),
+            self.get_waist_motor_indices()
+        )
+
+    def get_joint_position(self, motor_indices):
+        self._check_connected()
+
+        joint_position = np.zeros(len(motor_indices))
+        for idx, motor_idx in enumerate(motor_indices):
             ret, st = self._robot.getMotorState(motor_idx)
             if ret:
                 joint_position[idx] = st.Position_Actual
         return joint_position
 
-    def set_motor_low(self, motor_idx, pos=None):
+    def get_arm_joint_position(self, arm: str):
+        return self.get_joint_position(self.get_arm_motor_indices(arm))
+
+    def get_base_joint_position(self):
+        return self.get_joint_position(self.get_base_motor_indices())
+
+    def get_effector_joint_position(self, arm: str):
+        return self.get_joint_position(self.get_effector_motor_indices(arm))
+
+    def get_head_joint_position(self):
+        return self.get_joint_position(self.get_head_motor_indices())
+
+    def get_waist_joint_position(self):
+        return self.get_joint_position(self.get_waist_motor_indices())
+
+    def set_motor_low(self, motor_idx, position=None, speed=None, torque=None, kp=None, kd=None):
         self._check_connected()
 
         _, _, Motor_Control, _, _, _, _ = self._import_robot_sdk()
         mc = Motor_Control()
-        if pos is not None:
-            mc.Position = pos
+        if position is not None:
+            mc.Position = position
+        if speed is not None:
+            mc.Speed = speed
+        if torque is not None:
+            mc.Torque = torque
+        if kp is not None:
+            mc.KP = kp
+        if kd is not None:
+            mc.KD = kd
         self._robot.setMotorControl_low(motor_idx, mc)
 
-    def move_to_target_joint(self, target_joint, duration=2.0):
+    def set_joint_position(self, motor_indices, positions):
         self._check_connected()
 
-        _, _, _, _, _, _, _ = self._import_robot_sdk()
+        positions = np.asarray(positions, dtype=np.float32)
+        for idx, motor_idx in enumerate(motor_indices):
+            if idx < len(positions):
+                self.set_motor_low(motor_idx, position=float(positions[idx]))
 
-        _, _, _, motor_index = self.get_motor_indices()
+    def move_to_target_joint(self, motor_indices, target_joint, duration=2.0, steps=1000):
+        self._check_connected()
 
-        current_joint_positions = self.get_joint_position(motor_index)
+        current_joint_positions = self.get_joint_position(motor_indices)
 
         target_joint_positions = np.asarray(target_joint, dtype=np.float32)
-        if len(target_joint_positions) >= len(motor_index):
-            target_joint_positions = target_joint_positions[:len(motor_index)]
+        if len(target_joint_positions) >= len(motor_indices):
+            target_joint_positions = target_joint_positions[:len(motor_indices)]
         else:
-            pad_width = len(motor_index) - len(target_joint_positions)
+            pad_width = len(motor_indices) - len(target_joint_positions)
             target_joint_positions = np.pad(target_joint_positions, (0, pad_width), mode="constant", constant_values=0.0)
 
-        steps = 1000
+        dt = duration / steps
 
         for step in range(steps):
             alpha = (step + 1) / steps
             interpolated_positions = (1 - alpha) * current_joint_positions + alpha * target_joint_positions
 
-            for idx, motor_idx in enumerate(motor_index):
-                self.set_motor_low(motor_idx, pos=float(interpolated_positions[idx]))
+            for idx, motor_idx in enumerate(motor_indices):
+                self.set_motor_low(motor_idx, position=float(interpolated_positions[idx]))
 
-            time.sleep(duration / steps)
+            time.sleep(dt)
+
+    def move_arm_to_target_joint(self, arm: str, target_joint, duration=2.0, steps=1000):
+        motor_indices = self.get_arm_motor_indices(arm)
+        self.move_to_target_joint(motor_indices, target_joint, duration, steps)
+
+    def move_base_to_target_joint(self, target_joint, duration=2.0, steps=1000):
+        motor_indices = self.get_base_motor_indices()
+        self.move_to_target_joint(motor_indices, target_joint, duration, steps)
+
+    def move_effector_to_target_joint(self, arm: str, target_joint, duration=2.0, steps=1000):
+        motor_indices = self.get_effector_motor_indices(arm)
+        self.move_to_target_joint(motor_indices, target_joint, duration, steps)
+
+    def move_head_to_target_joint(self, target_joint, duration=2.0, steps=1000):
+        motor_indices = self.get_head_motor_indices()
+        self.move_to_target_joint(motor_indices, target_joint, duration, steps)
+
+    def move_waist_to_target_joint(self, target_joint, duration=2.0, steps=1000):
+        motor_indices = self.get_waist_motor_indices()
+        self.move_to_target_joint(motor_indices, target_joint, duration, steps)
 
     def switch_control_mode(self, mode: str):
         self._check_connected()
