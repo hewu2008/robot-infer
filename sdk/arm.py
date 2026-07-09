@@ -110,3 +110,41 @@ class ArmController:
         target_quat = relative_rotation if relative_rotation is not None else current_quat
 
         return self.move(arm, target_pos, target_quat, duration, rate_hz)
+
+    def set_arm_low(self, arm: str, motor_id: int, position: float = None, speed: float = None,
+                    torque: float = None, kp: float = None, kd: float = None) -> bool:
+        self._check_connected()
+
+        _, _, Motor_Control, _, ArmAction, _, _ = self._import_robot_sdk()
+
+        arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
+
+        mc = Motor_Control()
+        if position is not None:
+            mc.Position = position
+        if speed is not None:
+            mc.Speed = speed
+        if torque is not None:
+            mc.Torque = torque
+        if kp is not None:
+            mc.KP = kp
+        if kd is not None:
+            mc.KD = kd
+
+        return self._robot.setArm_low(arm_enum, mc)
+
+    def set_hand_low(self, arm: str, mode: int, control: List[float], speed: List[float]) -> bool:
+        self._check_connected()
+
+        _, _, _, _, ArmAction, _, _ = self._import_robot_sdk()
+
+        arm_enum = ArmAction.LEFT_ARM if arm == "left" else ArmAction.RIGHT_ARM
+
+        HandControl = type('HandControl', (), {})
+        hc = HandControl()
+        hc.hand_mode = mode
+        hc.hand_control = control
+        hc.hand_speed = speed
+        hc.hand_type = 0
+
+        return self._robot.setHand_low(arm_enum, hc)

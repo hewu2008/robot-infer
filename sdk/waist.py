@@ -76,3 +76,23 @@ class WaistController:
             end_pose = self._robot.armPoseToArmEndPose(waist_pose)
             self._robot.setWaist_high(end_pose)
             time.sleep(dt)
+
+    def set_waist_low(self, waist_id: int, position: float = None, speed: float = None,
+                      torque: float = None, kp: float = None, kd: float = None) -> bool:
+        self._check_connected()
+
+        _, _, Motor_Control, _, _, _, _ = self._import_robot_sdk()
+
+        mc = Motor_Control()
+        if position is not None:
+            mc.Position = position
+        if speed is not None:
+            mc.Speed = speed
+        if torque is not None:
+            mc.Torque = torque
+        if kp is not None:
+            mc.KP = kp
+        if kd is not None:
+            mc.KD = kd
+
+        return self._robot.setWaist_low(waist_id, mc)

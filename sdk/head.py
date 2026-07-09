@@ -71,3 +71,23 @@ class HeadController:
             end_pose = self._robot.armPoseToArmEndPose(head_pose)
             self._robot.setHead_high(end_pose)
             time.sleep(dt)
+
+    def set_head_low(self, head_id: int, position: float = None, speed: float = None,
+                     torque: float = None, kp: float = None, kd: float = None) -> bool:
+        self._check_connected()
+
+        _, _, Motor_Control, _, _, _, _ = self._import_robot_sdk()
+
+        mc = Motor_Control()
+        if position is not None:
+            mc.Position = position
+        if speed is not None:
+            mc.Speed = speed
+        if torque is not None:
+            mc.Torque = torque
+        if kp is not None:
+            mc.KP = kp
+        if kd is not None:
+            mc.KD = kd
+
+        return self._robot.setHead_low(head_id, mc)

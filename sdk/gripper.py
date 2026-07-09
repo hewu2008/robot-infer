@@ -56,3 +56,26 @@ class GripperController:
             interp_pos = cur_pos + (position - cur_pos) * ratio
             self.move_direct(arm, interp_pos)
             time.sleep(dt)
+
+    def set_gripper_low(self, arm: str, position: float = None, speed: float = None,
+                        torque: float = None, kp: float = None, kd: float = None,
+                        is_hold_torque: bool = True) -> bool:
+        self._check_connected()
+
+        _, _, Motor_Control, EtherCAT_Motor_Index, _, _, _ = self._import_robot_sdk()
+
+        motor_index = EtherCAT_Motor_Index.MOTOR_LEFT_ARM_8 if arm == "left" else EtherCAT_Motor_Index.MOTOR_RIGHT_ARM_8
+
+        mc = Motor_Control()
+        if position is not None:
+            mc.Position = position
+        if speed is not None:
+            mc.Speed = speed
+        if torque is not None:
+            mc.Torque = torque
+        if kp is not None:
+            mc.KP = kp
+        if kd is not None:
+            mc.KD = kd
+
+        return self._robot.setGripper_low(motor_index, mc, is_hold_torque)
