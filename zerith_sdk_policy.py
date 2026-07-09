@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 import websockets.sync.client
 
+import h5py
 from sdk import ZerithSDK
 from msgpack_numpy import Packer, unpackb
 
@@ -213,7 +214,7 @@ def main():
     sdk = ZerithSDK()
     
     logging.info("Connecting to camera service...")
-    sdk.connect_camera()
+    sdk.camera.connect()
     logging.info("Camera connected successfully!")
 
     logging.info("Connecting to robot...")
@@ -228,30 +229,11 @@ def main():
     with h5py.File(args.hdf_path, "r") as root:
         frame_idx = min(max(args.init_frame_idx, 0), root["/observation/state/arm/position"].shape[0] - 1)
         logging.info(f"Moving to initial pose from frame {frame_idx}...")
-
-        arm_joint_pos = root['/observation/state/arm/position'][frame_idx]
-        left_arm_joints = arm_joint_pos[:7].tolist()
-        right_arm_joints = arm_joint_pos[7:14].tolist()
-
-        effector_pos = root['/observation/state/effector/position'][frame_idx]
-        gripper_left = float(effector_pos[0])
-        gripper_right = float(effector_pos[1])
-
         waist_pos = root['/observation/state/waist/position'][frame_idx]
         waist_z = float(waist_pos[0])
         waist_pitch = float(waist_pos[1])
         waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
-
-        head_pos = root['/observation/state/head/position'][frame_idx]
-        head_yaw = float(head_pos[0])
-        head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
-
-        sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints)
-        sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints)
-        sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left])
-        sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right])
         sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw])
-        sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch])
 
     logging.info(f"Waiting {args.post_init_sleep}s for initial pose to stabilize...")
     time.sleep(args.post_init_sleep)
