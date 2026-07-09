@@ -6,12 +6,12 @@ import time
 import cv2
 import numpy as np
 import websockets.sync.client
-from typing_extensions import override
 
 from sdk import ZerithSDK
 from msgpack_numpy import Packer, unpackb
 
 TARGET_SIZE = 256
+
 
 class WebsocketClientPolicy:
     def __init__(self, host: str = "0.0.0.0", port=None, api_key=None) -> None:
@@ -105,36 +105,39 @@ def save_video(obs_list, save_path, fps=15, video_names=None):
 
 def execute_action(sdk, action):
     """
-    Execute action to control robot arms and grippers (direct control mode)
+    Execute action to control robot using low-level motor control.
     
     Args:
         sdk: ZerithSDK instance
-        action: action data, shape=(16, frames, channels)
-            - 0-2: left arm position (x, y, z)
-            - 3-6: left arm rotation (quaternion)
-            - 7: left gripper
-            - 8-10: right arm position (x, y, z)
-            - 11-14: right arm rotation (quaternion)
-            - 15: right gripper
-        rate_hz: control frequency
+        action: action data containing joint positions
+            - arm joints: left (7 joints) + right (7 joints) = 14 joints
+            - gripper: left + right = 2
+            - waist: z, pitch, yaw = 3
+            - head: yaw, pitch = 2
     """
     if action.size == 0:
         return
 
-    arm_left_pos = action[0:3]
-    arm_left_quat = action[3:7]
-    gripper_left = action[7]
-    
-    arm_right_pos = action[8:11]
-    arm_right_quat = action[11:15]
-    gripper_right = action[15]
+    left_arm_joints = action[:7].tolist()
+    right_arm_joints = action[7:14].tolist()
 
-    sdk.set_arm_direct("left", arm_left_pos.tolist(), arm_left_quat.tolist())
-    sdk.set_arm_direct("right", arm_right_pos.tolist(), arm_right_quat.tolist())
-    
-    sdk.control_gripper("left", gripper_left)
-    sdk.control_gripper("right", gripper_right)
-        
+    gripper_left = float(action[14]) if len(action) > 14 else 0.0
+    gripper_right = float(action[15]) if len(action) > 15 else 0.0
+
+    waist_z = float(action[16]) if len(action) > 16 else 0.0
+    waist_pitch = float(action[17]) if len(action) > 17 else 0.0
+    waist_yaw = float(action[18]) if len(action) > 18 else 0.0
+
+    head_yaw = float(action[19]) if len(action) > 19 else 0.0
+    head_pitch = float(action[20]) if len(action) > 20 else 0.0
+
+    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left], interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right], interpolate_steps=0)
+    sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch], interpolate_steps=0)
+
 
 def resize_and_pad(image, target_size=256):
     """
@@ -174,9 +177,9 @@ def get_camera_obs(sdk):
     Returns:
         dict: observation containing three camera images
     """
-    head_rgb, _ = sdk.capture_rgbd()
-    left_wrist_rgb, _ = sdk.capture_left_wrist_rgbd()
-    right_wrist_rgb, _ = sdk.capture_right_wrist_rgbd()
+    head_rgb, _ = sdk.camera.capture_head_rgbd()
+    left_wrist_rgb, _ = sdk.camera.capture_left_wrist_rgbd()
+    right_wrist_rgb, _ = sdk.camera.capture_right_wrist_rgbd()
 
     head_rgb_rgb = cv2.cvtColor(head_rgb, cv2.COLOR_BGR2RGB)
     left_wrist_rgb_rgb = cv2.cvtColor(left_wrist_rgb, cv2.COLOR_BGR2RGB)
@@ -194,7 +197,7 @@ def get_camera_obs(sdk):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Zerith VA WebSocket Client with SDK')
+    parser = argparse.ArgumentParser(description='Zerith VA WebSocket Client with SDK (Low-Level Motor Control)')
     parser.add_argument('--host', type=str, default='0.0.0.0', help='Server host')
     parser.add_argument('--port', type=int, default=8000, help='Server port')
     parser.add_argument('--save_root', type=str, default='./runtime/results', help='Save root directory')
@@ -219,8 +222,9 @@ def main():
     sdk.connect_robot()
     logging.info("Robot connected successfully!")
 
-    logging.info("Initializing robot...")
-    sdk.init_robot("high_level")
+    logging.info("Initializing robot in low level mode...")
+    sdk.init_robot("low_level")
+    logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
     logging.info("Robot initialized successfully!")
 
     prompt = [args.prompt]
@@ -250,11 +254,9 @@ def main():
         
         logging.info(f"Iteration {i+1}/{args.num_iterations}: Action shape = {action.shape}")
 
-        assert action.shape[2] % 4 == 0, f"Action shape[2] {action.shape[2]} must be divisible by 4"
-        action_per_frame = action.shape[2] // 4
+        frame_duration = 1.0 / args.fps
         start_idx = 1 if first else 0
 
-        frame_duration = 1.0 / args.fps
         for frame_idx in range(start_idx, action.shape[1]):
             for action_idx in range(action.shape[2]):
                 cycle_start = time.time()
@@ -262,11 +264,11 @@ def main():
                 ee_action = action[:, frame_idx, action_idx]
                 logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
 
-                # execute_action(sdk, action[:, frame_idx, action_idx])
+                execute_action(sdk, ee_action)
 
                 current_obs = get_camera_obs(sdk)
 
-                if (action_idx + 1) % action_per_frame == 0:
+                if (action_idx + 1) % (action.shape[2] // 4) == 0:
                     full_obs_list.append(current_obs)
                     key_frame_list.append(current_obs)
                 
