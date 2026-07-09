@@ -103,40 +103,35 @@ def save_video(obs_list, save_path, fps=15, video_names=None):
     logging.info(f"Video saved to: {save_path}")
 
 
-def execute_action(sdk, action):
+def execute_action(sdk: ZerithSDK, actions: np.ndarray):
     """
     Execute action to control robot using low-level motor control.
     
     Args:
         sdk: ZerithSDK instance
         action: action data containing joint positions
+            - waist: z, pitch, yaw = 3
             - arm joints: left (7 joints) + right (7 joints) = 14 joints
             - gripper: left + right = 2
-            - waist: z, pitch, yaw = 3
-            - head: yaw, pitch = 2
     """
-    if action.size == 0:
+    if actions.size == 0:
         return
 
-    left_arm_joints = action[:7].tolist()
-    right_arm_joints = action[7:14].tolist()
+    waist_z = float(actions[0]) if len(actions) > 0 else 0.0
+    waist_pitch = float(actions[1]) if len(actions) > 1 else 0.0
+    waist_yaw = float(actions[2]) if len(actions) > 2 else 0.0
 
-    gripper_left = float(action[14]) if len(action) > 14 else 0.0
-    gripper_right = float(action[15]) if len(action) > 15 else 0.0
+    left_arm_joints = actions[3:10].tolist()
+    right_arm_joints = actions[10:17].tolist()
 
-    waist_z = float(action[16]) if len(action) > 16 else 0.0
-    waist_pitch = float(action[17]) if len(action) > 17 else 0.0
-    waist_yaw = float(action[18]) if len(action) > 18 else 0.0
-
-    head_yaw = float(action[19]) if len(action) > 19 else 0.0
-    head_pitch = float(action[20]) if len(action) > 20 else 0.0
+    gripper_left = float(actions[17]) if len(actions) > 17 else 0.0
+    gripper_right = float(actions[18]) if len(actions) > 18 else 0.0
 
     sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left], interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right], interpolate_steps=0)
-    sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch], interpolate_steps=0)
 
 
 def resize_and_pad(image, target_size=256):
@@ -167,7 +162,7 @@ def resize_and_pad(image, target_size=256):
     return padded
 
 
-def get_camera_obs(sdk):
+def get_camera_obs(sdk: ZerithSDK):
     """
     Get images from three cameras via SDK
     
@@ -202,6 +197,9 @@ def main():
     parser.add_argument('--port', type=int, default=8000, help='Server port')
     parser.add_argument('--save_root', type=str, default='./runtime/results', help='Save root directory')
     parser.add_argument('--task_name', type=str, default='place_block', help='Task name')
+    parser.add_argument('--hdf_path', type=str, required=True, help='Path to HDF5 file')
+    parser.add_argument('--init_frame_idx', type=int, default=0, help='Initial frame index')
+    parser.add_argument('--post_init_sleep', type=float, default=1.0, help='Sleep time after init move')
     parser.add_argument('--prompt', type=str, default='The robot picks up the screw and inserts it into the hole.', help='Task prompt')
     parser.add_argument('--num_iterations', type=int, default=10, help='Number of iterations')
     parser.add_argument('--fps', type=int, default=30, help='Frame rate (frames per second)')
@@ -226,6 +224,37 @@ def main():
     sdk.init_robot("low_level")
     logging.info(f"Current mode: {sdk.motor.get_current_mode()}")
     logging.info("Robot initialized successfully!")
+
+    with h5py.File(args.hdf_path, "r") as root:
+        frame_idx = min(max(args.init_frame_idx, 0), root["/observation/state/arm/position"].shape[0] - 1)
+        logging.info(f"Moving to initial pose from frame {frame_idx}...")
+
+        arm_joint_pos = root['/observation/state/arm/position'][frame_idx]
+        left_arm_joints = arm_joint_pos[:7].tolist()
+        right_arm_joints = arm_joint_pos[7:14].tolist()
+
+        effector_pos = root['/observation/state/effector/position'][frame_idx]
+        gripper_left = float(effector_pos[0])
+        gripper_right = float(effector_pos[1])
+
+        waist_pos = root['/observation/state/waist/position'][frame_idx]
+        waist_z = float(waist_pos[0])
+        waist_pitch = float(waist_pos[1])
+        waist_yaw = float(waist_pos[2]) if len(waist_pos) > 2 else 0.0
+
+        head_pos = root['/observation/state/head/position'][frame_idx]
+        head_yaw = float(head_pos[0])
+        head_pitch = float(head_pos[1]) if len(head_pos) > 1 else 0.0
+
+        sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints)
+        sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints)
+        sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left])
+        sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right])
+        sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw])
+        sdk.motor.set_joint_position(sdk.motor.get_head_motor_indices(), [head_yaw, head_pitch])
+
+    logging.info(f"Waiting {args.post_init_sleep}s for initial pose to stabilize...")
+    time.sleep(args.post_init_sleep)
 
     prompt = [args.prompt]
 
@@ -261,10 +290,10 @@ def main():
             for action_idx in range(action.shape[2]):
                 cycle_start = time.time()
                 
-                ee_action = action[:, frame_idx, action_idx]
-                logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={ee_action.shape}")
+                actions = action[:, frame_idx, action_idx]
+                logging.debug(f"  Executing action frame={frame_idx}, idx={action_idx}, shape={actions.shape}")
 
-                execute_action(sdk, ee_action)
+                execute_action(sdk, actions)
 
                 current_obs = get_camera_obs(sdk)
 
@@ -281,8 +310,7 @@ def main():
         if key_frame_list:
             first_obs = key_frame_list[-1]
             full_action = np.zeros((30, action.shape[1], action.shape[2]), dtype=np.float32)
-            used_action_channel_ids = list(range(0, 7)) + list(range(28, 29)) + \
-                                      list(range(7, 14)) + list(range(29, 30))
+            used_action_channel_ids = list(range(11, 14)) + list(range(14, 28)) + list(range(28, 30))
             for i, j in enumerate(used_action_channel_ids):
                 full_action[j] = action[i]
             policy_on_device.infer(dict(obs=key_frame_list, compute_kv_cache=True, prompt=prompt, state=full_action))
