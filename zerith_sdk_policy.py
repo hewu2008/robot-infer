@@ -104,7 +104,7 @@ def save_video(obs_list, save_path, fps=30, video_names=None):
     logging.info(f"Video saved to: {save_path}")
 
 
-def execute_joint_commands(sdk: ZerithSDK, joint_commands: np.ndarray):
+def execute_joint_commands(sdk: ZerithSDK, joint_commands: np.ndarray, duration: float = 0.2):
     """
     Execute joint commands to control robot using low-level motor control.
     
@@ -130,9 +130,9 @@ def execute_joint_commands(sdk: ZerithSDK, joint_commands: np.ndarray):
     gripper_left = float(joint_commands[17]) if len(joint_commands) > 17 else 0.0
     gripper_right = float(joint_commands[18]) if len(joint_commands) > 18 else 0.0
 
-    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=20, duration=0.2)
-    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=20, duration=0.2)
-    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=20, duration=0.2)
+    sdk.motor.set_joint_position(sdk.motor.get_waist_motor_indices(), [waist_z, waist_pitch, waist_yaw], interpolate_steps=duration * 500, duration=duration)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("left"), left_arm_joints, interpolate_steps=duration * 500, duration=duration)
+    sdk.motor.set_joint_position(sdk.motor.get_arm_motor_indices("right"), right_arm_joints, interpolate_steps=duration * 500, duration=duration)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("left"), [gripper_left], interpolate_steps=0)
     sdk.motor.set_joint_position(sdk.motor.get_effector_motor_indices("right"), [gripper_right], interpolate_steps=0)
 
@@ -267,6 +267,7 @@ def main():
         
         logging.info(f"Iteration {i+1}/{args.num_iterations}: Action sequence shape = {action_sequence.shape}")
 
+        frame_chunk_duration = 1.0
         frame_duration = 1.0 / args.fps
         start_idx = 1 if first else 0
 
@@ -274,21 +275,18 @@ def main():
             logging.info(f"  Executing latent frame={frame_idx}")
 
             for substep_idx in range(action_sequence.shape[2]):
-                cycle_start = time.time()
-                
                 joint_commands = action_sequence[:, frame_idx, substep_idx]
                 
-                execute_joint_commands(sdk, joint_commands)
+                if frame_idx == 0 and substep_idx == 0:
+                    execute_joint_commands(sdk, joint_commands, frame_chunk_duration)
+                else:
+                    execute_joint_commands(sdk, joint_commands, frame_duration)
 
                 current_obs = get_camera_obs(sdk)
 
                 if (substep_idx + 1) % (action_sequence.shape[2] // 4) == 0:
                     full_obs_list.append(current_obs)
                     key_frame_list.append(current_obs)
-                
-                cycle_elapsed = time.time() - cycle_start
-                if cycle_elapsed < frame_duration:
-                    time.sleep(frame_duration - cycle_elapsed)
 
         first = False
 

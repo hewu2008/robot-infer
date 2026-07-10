@@ -11,7 +11,7 @@ sudo /home/robot/miniconda3/envs/lingbot-va/bin/python zerith_sdk_policy.py \
     --task_name ${task_name} \
     --hdf_path assets/hdf5/episode.hdf5 \
     --init_frame_idx 1 \
-    --post_init_sleep 5.0 \
-    --num_iterations 10 \
+    --post_init_sleep 3.0 \
+    --num_iterations 5 \
     --fps 30 \
     --port ${PORT}
