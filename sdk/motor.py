@@ -117,6 +117,7 @@ class MotorController:
         self._check_connected()
 
         positions = np.asarray(positions, dtype=np.float32)
+        interpolate_steps = int(interpolate_steps)
 
         if interpolate_steps > 0:
             current_joint_positions = self.get_joint_position(motor_indices)
